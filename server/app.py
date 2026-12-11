@@ -1,33 +1,42 @@
 """LightReceipt HTTP server. Logs the path only. Never logs a prompt, answer, or session key."""
 import json
 import os
+import threading
 from datetime import datetime, timezone
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import urlparse
 
 from . import aivm, receipt
+from .live import build_runner
 from .pay import (
     CreditStore, check_native_payment, issue_token, owner_message, pay_message,
     price_wei, recover, token_ok,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-STATIC = ROOT / "static"
+MAX_BODY = 64 * 1024
+MAX_PROMPT = 8000
+ALLOWED_ORIGIN = "https://lightreceipt.win"
 
 
 def settings_from_env():
+    store_path = os.environ.get("USED_TX_FILE", "").strip()
+    if not store_path:
+        raise RuntimeError("USED_TX_FILE is not set")
     price = os.environ.get("ROW_PRICE_LCAI", "0.025").strip() or "0.025"
+    fee = os.environ.get("LCAI_PER_JOB", "0.02").strip() or "0.02"
+    cap = os.environ.get("DAILY_LCAI_CAP", "2").strip() or "2"
+    rpc = os.environ.get("LCAI_RPC", "https://rpc.mainnet.lightchain.ai").strip()
     return {
-        "receive": os.environ.get("KEIKO_RECEIVE_WALLET", "").strip().lower(),
+        "receive": os.environ.get("LIGHTRECEIPT_FEE_WALLET", "").strip().lower(),
         "owners": {w.strip().lower() for w in os.environ.get("OWNER_WALLET", "").split(",") if w.strip()},
         "price_lcai": str(Decimal(price)),
         "price_wei": price_wei(price),
-        "chain_fee": os.environ.get("LCAI_PER_JOB", "0.02").strip() or "0.02",
+        "chain_fee": str(Decimal(fee)),
+        "daily_cap": str(Decimal(cap)),
         "token_secret": os.environ.get("PAYMENT_TOKEN_SECRET", ""),
-        "rpc": os.environ.get("KEIKO_RPC_URL", "https://rpc.mainnet.lightchain.ai").strip(),
-        "store_path": os.environ.get("USED_TX_FILE", "/tmp/lightreceipt-used-tx.json"),
+        "rpc": rpc or "https://rpc.mainnet.lightchain.ai",
+        "store_path": store_path,
         "live_jobs": os.environ.get("LIGHTRECEIPT_LIVE_JOBS", "") == "1",
     }
 
@@ -38,9 +47,30 @@ class Service:
         self.store = store
         self.fetch_tx = fetch_tx
         self.runner = runner
+        self._spend_lock = threading.Lock()
+        self._spend_day = ""
+        self._spend_jobs = 0
 
     def payments_on(self):
         return bool(self.settings["receive"])
+
+    def _fee(self):
+        return Decimal(str(self.settings.get("chain_fee") or "0.02"))
+
+    def _cap(self):
+        return Decimal(str(self.settings.get("daily_cap") or "2"))
+
+    def room_for_job(self, today):
+        with self._spend_lock:
+            jobs = self._spend_jobs if self._spend_day == today else 0
+            return jobs * self._fee() < self._cap()
+
+    def note_spend(self, today):
+        with self._spend_lock:
+            if self._spend_day != today:
+                self._spend_day = today
+                self._spend_jobs = 0
+            self._spend_jobs += 1
 
     def config(self):
         return {
@@ -108,14 +138,20 @@ class Service:
     def run_prompt(self, body):
         if not self.payments_on():
             raise PermissionError("payment check is not on")
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if not self.room_for_job(today):
+            raise ValueError("daily cap reached")
         if body.get("model") and body.get("model") != aivm.MODEL_NAME:
             raise ValueError("that model is not offered")
         prompt = body.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt is required")
+        if len(prompt) > MAX_PROMPT:
+            raise ValueError("prompt is too long")
         wallet, tx_hash = self._authorized(body)
         if not self.store.take(tx_hash, wallet):
             raise ValueError("no paid row remains")
+        self.note_spend(today)
         try:
             result = self._attempt(prompt)
         except Exception:
@@ -131,8 +167,6 @@ class Service:
 
     def _attempt(self, prompt):
         if self.runner is None:
-            if not self.settings["live_jobs"]:
-                raise RuntimeError("live jobs are off")
             raise RuntimeError("live jobs are off")
         return self.runner(prompt)
 
@@ -142,61 +176,50 @@ def make_handler(service):
         def log_message(self, fmt, *args):
             return
 
+        def _cors(self):
+            self.send_header("Vary", "Origin")
+            if self.headers.get("Origin") == ALLOWED_ORIGIN:
+                self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
         def _send(self, code, payload):
             raw = json.dumps(payload).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
+            self._cors()
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
 
         def _body(self):
             length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                raise ValueError("body is too large")
             if length <= 0:
                 return {}
-            return json.loads(self.rfile.read(length).decode())
+            raw = self.rfile.read(length)
+            if len(raw) > MAX_BODY:
+                raise ValueError("body is too large")
+            try:
+                return json.loads(raw.decode())
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                raise ValueError("body is not json")
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def do_GET(self):
             path = urlparse(self.path).path
             if path == "/api/config":
                 self._send(200, service.config())
                 return
-            if path == "/sample.csv":
-                sample = (ROOT / "sample" / "sample.csv").resolve()
-                data = sample.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/csv; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
-            rel = "index.html" if path in ("/", "") else path.lstrip("/")
-            file_path = (STATIC / rel).resolve()
-            if not file_path.is_relative_to(STATIC.resolve()) or not file_path.is_file():
-                self._send(404, {"error": "not found"})
-                return
-            data = file_path.read_bytes()
-            kind = "text/plain"
-            if file_path.suffix == ".html":
-                kind = "text/html; charset=utf-8"
-            elif file_path.suffix == ".js":
-                kind = "text/javascript; charset=utf-8"
-            elif file_path.suffix == ".css":
-                kind = "text/css; charset=utf-8"
-            elif file_path.suffix == ".svg":
-                kind = "image/svg+xml"
-            elif file_path.suffix == ".woff2":
-                kind = "font/woff2"
-            elif file_path.suffix == ".csv":
-                kind = "text/csv; charset=utf-8"
-            self.send_response(200)
-            self.send_header("Content-Type", kind)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            self._send(404, {"error": "not found"})
 
         def do_POST(self):
             path = urlparse(self.path).path
@@ -245,7 +268,8 @@ def serve(host="0.0.0.0", port=None):
         from .pay import read_chain_payment
         return read_chain_payment(cfg["rpc"], tx_hash)
 
-    service = Service(cfg, CreditStore(cfg["store_path"]), fetch_tx=fetch_tx)
+    runner = build_runner(cfg["live_jobs"], os.environ.get("LIGHTCHAIN_PRIVATE_KEY", ""))
+    service = Service(cfg, CreditStore(cfg["store_path"]), fetch_tx=fetch_tx, runner=runner)
     server = ThreadingHTTPServer((host, int(port or os.environ.get("PORT", "8080"))), make_handler(service))
     server.serve_forever()
 

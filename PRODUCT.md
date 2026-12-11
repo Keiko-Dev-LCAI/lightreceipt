@@ -12,7 +12,7 @@ Lightchain / Orca app users. Primary audience is everyday wallet users and build
 
 ## Product Purpose
 
-LightReceipt keeps a receipt for each llama3-8b row. The customer pays LCAI. The server pays the chain fee.
+LightReceipt is proof of AI work. Each finished row has a receipt anyone can check on Lightchain.
 
 ## Positioning
 

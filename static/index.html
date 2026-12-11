@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LightReceipt</title>
+  <title>LightReceipt — proof of AI work</title>
+  <meta name="description" content="LightReceipt is proof of AI work. A batch of rows comes back with a receipt anyone can check on Lightchain: the model, the time, the fee, and the exact answer committed on chain.">
   <style>
     @font-face {
       font-family: Inter;
@@ -28,6 +29,10 @@
     button { cursor: pointer; }
     h1, h2, p { margin: 0; }
     h1 { font-size: 18px; font-weight: 600; }
+    .tagline { white-space: nowrap; font-weight: 400; margin-left: 8px; }
+    .one-line { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+    .panel > :not(.grow) { flex: none; }
     h2 { font-size: 15px; font-weight: 600; }
     .app { height: 100%; display: flex; flex-direction: column; }
     .top, .foot { flex: none; display: flex; align-items: center; gap: 16px; padding: 0 16px; }
@@ -69,12 +74,15 @@
     #measure { position: fixed; width: 1px; height: 1px; overflow: hidden; margin: 0; }
     ul { margin: 0; padding-left: 18px; }
     li { margin: 2px 0; }
+    #view-help .panel { padding: 8px 10px; gap: 4px; }
+    #view-help h2 { font-size: 14px; }
+    #view-help li { margin: 0; font-size: 13px; line-height: 1.25; }
   </style>
 </head>
 <body>
   <div class="app">
     <header class="top">
-      <div class="wordmark"><span class="mark-sq" aria-hidden="true"></span><h1>LightReceipt</h1></div>
+      <div class="wordmark"><span class="mark-sq" aria-hidden="true"></span><h1>LightReceipt <span class="tagline">Proof of AI work</span></h1></div>
       <div class="top-meta">
         <span id="rows-left">0 rows left</span>
         <span id="wallet-label">Not connected</span>
@@ -95,12 +103,14 @@
       <main>
         <section id="view-batch" class="view">
           <section class="panel">
-            <h2>CSV and column</h2>
-            <p>The first row names the columns. Each cell in the column you pick is one row.</p>
+            <h2>Template</h2>
+            <label>Job <select id="template"></select></label>
+            <p id="template-line" class="one-line"></p>
+            <label class="grow">Prompt <textarea id="prompt" aria-label="Prompt"></textarea></label>
             <input id="csv-file" type="file" accept=".csv,text/csv">
             <button id="load-sample" class="ghost" type="button">Load sample</button>
             <label>Column <select id="column"></select></label>
-            <textarea id="csv" aria-label="CSV text" placeholder="item"></textarea>
+            <label class="grow">CSV <textarea id="csv" aria-label="CSV text" placeholder="item"></textarea></label>
           </section>
           <section class="panel">
             <h2>Rows, price, and pay</h2>
@@ -167,12 +177,11 @@
           <section class="panel">
             <h2>How a batch works</h2>
             <ul>
-              <li>Pick one column. Each cell is one llama3-8b row.</li>
-              <li>You pay the price per row, in LCAI, to the receive address.</li>
+              <li>Pick a template or write your own, then point it at one CSV column.</li>
+              <li>Each cell is one llama3-8b row. You pay the price per row, in LCAI.</li>
               <li>The server pays the chain fee from its own balance.</li>
-              <li>Other models stay off until their own fee is priced.</li>
               <li>One payment covers whole rows. A leftover fraction is not returned.</li>
-              <li>A failed row is tried once more. If it fails again, the row stays failed and the count comes back. No coin is sent from the receive address.</li>
+              <li>A failed row is tried once more. If it fails again, the count comes back.</li>
             </ul>
           </section>
           <section class="panel">
@@ -180,9 +189,15 @@
             <ul>
               <li>The receipt holds the answer ciphertext and the chain hashes. It does not hold the session key or the prompt.</li>
               <li>The LightReceipt server saw this prompt while the job ran. The worker that ran the job read the prompt to answer it. The disputer received a wrapped copy of the session key. The chain keeps the hashes.</li>
-              <li>The key file sits beside the receipt in the bundle, in its own folder.</li>
-              <li>With the key, this browser can show that the readable answer matches the ciphertext.</li>
-              <li>Verify reads chain 9200 in this browser. A renamed format is flagged.</li>
+              <li>The key file sits beside the receipt, in its own folder. Verify reads chain 9200 in this browser.</li>
+            </ul>
+          </section>
+          <section class="panel">
+            <h2>Limits</h2>
+            <ul>
+              <li>The models are small (8B class). They do a first pass on a template, not a conclusion. Not legal, financial, or insurance advice; a person reviews the result.</li>
+              <li>The app server and the drawn worker both read the prompt while the job runs. Do not put text in a row that must never be seen by a third party.</li>
+              <li>A receipt proves the model name, the time, the fee, and the exact answer bytes. It does not prove which model files ran, or that the answer is correct.</li>
             </ul>
           </section>
         </section>
@@ -191,6 +206,7 @@
     <footer class="foot">The app server and the worker see the prompt while a job runs.</footer>
   </div>
   <pre id="measure"></pre>
+  <script src="config.js"></script>
   <script src="vendor/ethers-6.13.2.umd.min.js"></script>
   <script src="verify.js"></script>
   <script src="app.js"></script>

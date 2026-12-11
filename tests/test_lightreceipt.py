@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 import unittest.mock
+import http.client
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -14,8 +15,13 @@ from eth_account import Account
 from eth_hash.auto import keccak
 
 from server.aivm import CAP_WEI, MODEL_NAME, OneDraw, allowance_for_job, claim_if_due
-from server.app import Service, make_handler
+from server.app import ALLOWED_ORIGIN, MAX_BODY, Service, make_handler, settings_from_env
 from server.crypto import aes_decrypt, aes_encrypt, decode_pubkey, ecdh_wrap
+from server.live import (
+    GAS_CAP_WEI, GAS_LIMIT, GatewaySession, JOB_COMPLETED, RpcChain, blob_ciphertext,
+    build_runner, claim_timeout_data, claim_timeout_sender, ciphertext_from_completion,
+    parse_job_completed, require_delegate, selector, set_allowance, wait_for_completion,
+)
 from server.pay import CreditStore, check_native_payment, pay_message, payment_fields, price_wei, rows_covered
 from server.receipt import FORMAT_ID, NOTICE, build_receipt
 from server.verify import check_receipt
@@ -315,6 +321,69 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(code, 403)
         self.assertIn("not on", body["error"])
 
+    def test_daily_cap_refuses_before_taking_a_row(self):
+        paid = self._pay("0xcap")
+        self.service.settings["daily_cap"] = "0.02"
+        self.service.settings["chain_fee"] = "0.02"
+        code, body = self._post("/api/jobs", {
+            "wallet": self.account.address,
+            "tx": paid["tx"],
+            "signature": paid["signature"],
+            "prompt": "one",
+        })
+        self.assertEqual(code, 200, body)
+        left = self.store.get(paid["tx"])["remaining"]
+        code, body = self._post("/api/jobs", {
+            "wallet": self.account.address,
+            "tx": paid["tx"],
+            "signature": paid["signature"],
+            "prompt": "two",
+        })
+        self.assertEqual(code, 400)
+        self.assertEqual(body["error"], "daily cap reached")
+        self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
+
+    def test_long_prompt_is_rejected_before_take(self):
+        paid = self._pay("0xlong")
+        left = self.store.get(paid["tx"])["remaining"]
+        code, body = self._post("/api/jobs", {
+            "wallet": self.account.address,
+            "tx": paid["tx"],
+            "signature": paid["signature"],
+            "prompt": "x" * 8001,
+        })
+        self.assertEqual(code, 400)
+        self.assertEqual(body["error"], "prompt is too long")
+        self.assertNotIn("x" * 20, body["error"])
+        self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
+
+    def test_large_body_is_rejected(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=3)
+        conn.request("POST", "/api/jobs", body=b"{}", headers={
+            "Content-Type": "application/json",
+            "Content-Length": str(MAX_BODY + 1),
+        })
+        resp = conn.getresponse()
+        raw = resp.read()
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(json.loads(raw.decode())["error"], "body is too large")
+        conn.close()
+
+    def test_cors_allows_only_the_site_origin(self):
+        self.assertEqual(ALLOWED_ORIGIN, "https://lightreceipt.win")
+        req = urllib.request.Request(self.base + "/api/config", headers={"Origin": ALLOWED_ORIGIN})
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN)
+        req = urllib.request.Request(self.base + "/api/config", headers={"Origin": "https://example.com"})
+        with urllib.request.urlopen(req) as resp:
+            self.assertIsNone(resp.headers.get("Access-Control-Allow-Origin"))
+
+    def test_root_is_not_a_page(self):
+        req = urllib.request.Request(self.base + "/")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(req)
+        self.assertEqual(caught.exception.code, 404)
+        caught.exception.close()
 
 
 
@@ -392,6 +461,231 @@ class PageTests(unittest.TestCase):
         self.assertIn("#5B4BFF", html)
         self.assertIn("#14152C", html)
         self.assertIn("symbol-light.svg", html)
+        readme = Path("README.md").read_text()
+        samples = "\n".join(path.read_text() for path in Path("static/samples").glob("*.csv"))
+        blob = (page + verify + html + readme + samples).lower()
+        self.assertNotIn("upload questions", blob)
+        self.assertIn("Proof of AI work", html)
+        self.assertIn("https://api.lightreceipt.win", Path("static/config.js").read_text())
+        self.assertEqual(Path("static/CNAME").read_text().strip(), "lightreceipt.win")
+        for name in ("server/app.py", "README.md", ".env.example", "docs/HANDOFF.md"):
+            src = Path(name).read_text()
+            self.assertNotIn("KEIKO_RECEIVE_WALLET", src)
+            self.assertNotIn("KEIKO_RPC_URL", src)
+            self.assertNotIn("AIVM_GATEWAY", src)
+
+
+
+class SettingsTests(unittest.TestCase):
+    def test_used_tx_file_is_required(self):
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                settings_from_env()
+        with unittest.mock.patch.dict(os.environ, {"USED_TX_FILE": "  "}, clear=True):
+            with self.assertRaises(RuntimeError):
+                settings_from_env()
+
+    def test_fee_wallet_and_rpc_names(self):
+        env = {
+            "USED_TX_FILE": "/data/used-tx.json",
+            "LIGHTRECEIPT_FEE_WALLET": "0x" + "ab" * 20,
+            "LCAI_RPC": "https://rpc.example",
+            "DAILY_LCAI_CAP": "",
+            "LCAI_PER_JOB": "",
+        }
+        with unittest.mock.patch.dict(os.environ, env, clear=True):
+            cfg = settings_from_env()
+        self.assertEqual(cfg["store_path"], "/data/used-tx.json")
+        self.assertEqual(cfg["receive"], "0x" + "ab" * 20)
+        self.assertEqual(cfg["rpc"], "https://rpc.example")
+        self.assertEqual(cfg["daily_cap"], "2")
+        self.assertEqual(cfg["chain_fee"], "0.02")
+        self.assertFalse(cfg["live_jobs"])
+
+
+class _FakeChain:
+    def __init__(self, allowance, gas_price):
+        self._allowance = allowance
+        self._gas = gas_price
+        self.sent = []
+
+    def allowance(self, delegate):
+        return self._allowance
+
+    def gas_price(self):
+        return self._gas
+
+    def send(self, data, gas, gas_price):
+        self.sent.append(data)
+        return "0xsent"
+
+
+def _pack_blob(cipher):
+    payload = len(cipher).to_bytes(4, "big") + cipher
+    pad = (31 - (len(payload) % 31)) % 31
+    buf = payload + b"\x00" * pad
+    blob = bytearray(131072)
+    pos = 0
+    for i in range(0, len(buf), 31):
+        blob[pos + 1:pos + 32] = buf[i:i + 31]
+        pos += 32
+    return bytes(blob)
+
+
+class LiveTests(unittest.TestCase):
+    def test_gateway_auth_sends_bearer_after_one_challenge(self):
+        calls = []
+        pub = "0x" + _pub().hex()
+
+        def http(method, path, body, headers):
+            calls.append((method, path, dict(headers or {})))
+            if path.startswith("/api/auth/challenge"):
+                return 200, {"message": "sign this"}
+            if path == "/api/auth/verify":
+                self.assertEqual(body["signature"], "0xsig")
+                return 200, {"token": "jwt-test"}
+            if path == "/api/sessions/sortition/request":
+                return 200, {
+                    "worker": "0x" + "aa" * 20,
+                    "reqId": "9",
+                    "workerEncryptionKey": pub,
+                    "disputerEncryptionKey": pub,
+                }
+            raise AssertionError(path)
+
+        session = GatewaySession("0x" + "11" * 20, lambda message: "0xsig", http)
+        drawn = OneDraw().draw_once(session.post, "0xmodel")
+        self.assertEqual(drawn["reqId"], "9")
+        self.assertEqual(sum(1 for row in calls if "challenge" in row[1]), 1)
+        self.assertEqual(sum(1 for row in calls if row[1] == "/api/auth/verify"), 1)
+        self.assertEqual(calls[-1][2].get("Authorization"), "Bearer jwt-test")
+
+    def test_set_allowance_skips_a_matching_cap_and_refuses_high_gas(self):
+        ready = _FakeChain(CAP_WEI, 1)
+        self.assertIsNone(set_allowance(ready, "0x" + "ab" * 20))
+        self.assertEqual(ready.sent, [])
+        hot = _FakeChain(0, (GAS_CAP_WEI // GAS_LIMIT) + 1)
+        with self.assertRaises(RuntimeError):
+            set_allowance(hot, "0x" + "ab" * 20)
+        self.assertEqual(hot.sent, [])
+
+    def test_require_delegate_stops_without_a_deposit(self):
+        ok = {"delegateAuthorized": True, "delegate": "0x" + "aa" * 20, "balance": CAP_WEI}
+        self.assertEqual(require_delegate(ok), "0x" + "aa" * 20)
+        with self.assertRaises(RuntimeError):
+            require_delegate(dict(ok, delegateAuthorized=False))
+        with self.assertRaises(RuntimeError):
+            require_delegate(dict(ok, delegate=""))
+        with self.assertRaises(RuntimeError):
+            require_delegate(dict(ok, balance=CAP_WEI - 1))
+
+    def test_blob_round_trip_and_job_log(self):
+        cipher = b"\x01" * 40
+        blob = _pack_blob(cipher)
+        self.assertEqual(blob_ciphertext(blob), cipher)
+        response = b"\x11" * 32
+        log = {
+            "data": "0x" + response.hex() + keccak(cipher).hex(),
+            "topics": [
+                JOB_COMPLETED,
+                "0x" + (4).to_bytes(32, "big").hex(),
+                "0x" + ("00" * 12) + ("ab" * 20),
+            ],
+            "blockNumber": "0x64",
+            "transactionHash": "0xdone",
+        }
+        parsed = parse_job_completed(log)
+        self.assertEqual(parsed["responseHash"], "0x" + response.hex())
+        self.assertEqual(parsed["ciphertextHash"], "0x" + keccak(cipher).hex())
+        self.assertEqual(parsed["worker"], "0x" + "ab" * 20)
+        self.assertEqual(parsed["blockNumber"], 100)
+
+        def get_block(n):
+            if n != 5:
+                return {"transactions": []}
+            return {
+                "parentBeaconBlockRoot": "0x" + "22" * 32,
+                "transactions": [{"blobVersionedHashes": [parsed["responseHash"]]}],
+            }
+
+        def beacon_get(path, params):
+            if path.endswith("/headers"):
+                return {"data": [{"header": {"message": {"slot": "9"}}}]}
+            return {"data": ["0x" + blob.hex()]}
+
+        found = ciphertext_from_completion(
+            {
+                "responseHash": parsed["responseHash"],
+                "ciphertextHash": "0x" + keccak(cipher).hex(),
+                "blockNumber": 5,
+            },
+            get_block,
+            beacon_get,
+        )
+        self.assertEqual(found, cipher)
+
+    def test_wait_pauses_only_after_an_empty_read(self):
+        pauses = []
+        logs = wait_for_completion(lambda: [{"ok": 1}], 3, lambda: pauses.append(1))
+        self.assertEqual(pauses, [])
+        self.assertEqual(logs, [{"ok": 1}])
+        state = {"n": 0}
+
+        def get_logs():
+            state["n"] += 1
+            if state["n"] == 1:
+                return []
+            return [{"ok": 1}]
+
+        pauses = []
+        logs = wait_for_completion(get_logs, 3, lambda: pauses.append(1))
+        self.assertEqual(pauses, [1])
+        self.assertEqual(logs, [{"ok": 1}])
+
+    def test_claim_sends_calldata_only_after_the_deadline(self):
+        chain = _FakeChain(0, 1)
+        sender = claim_timeout_sender(chain)
+        self.assertFalse(claim_if_due(10, 10, 7, sender))
+        self.assertEqual(chain.sent, [])
+        self.assertTrue(claim_if_due(11, 10, 7, sender))
+        self.assertEqual(len(chain.sent), 1)
+        self.assertEqual(chain.sent[0], claim_timeout_data(7))
+        self.assertTrue(chain.sent[0].startswith(selector("claimTimeout(uint256)")))
+
+    def test_build_runner_stays_off_and_is_not_called(self):
+        self.assertIsNone(build_runner(False, "ab" * 32))
+        self.assertIsNone(build_runner(True, ""))
+        self.assertIsNone(build_runner(True, "   "))
+        key = Account.create().key.hex()
+        fn = build_runner(True, key)
+        self.assertTrue(callable(fn))
+        src = Path("server/live.py").read_text()
+        self.assertNotIn("KEIKO_NODE", src)
+        self.assertNotIn("aivm_client", src)
+        self.assertNotIn("Agent Chat", src)
+        self.assertNotIn("while", src)
+
+    def test_rpc_send_uses_a_fake_chain(self):
+        account = Account.create()
+        seen = []
+
+        def rpc(method, params):
+            seen.append(method)
+            if method == "eth_getTransactionCount":
+                return "0x3"
+            if method == "eth_sendRawTransaction":
+                self.assertTrue(str(params[0]).startswith("0x"))
+                return "0xabc"
+            raise AssertionError(method)
+
+        chain = RpcChain(rpc, account.key, account.address)
+        with self.assertRaises(RuntimeError):
+            chain.send(b"\x01", GAS_LIMIT, (GAS_CAP_WEI // GAS_LIMIT) + 1)
+        self.assertEqual(seen, [])
+        out = chain.send(claim_timeout_data(4), GAS_LIMIT, 1)
+        self.assertEqual(out, "0xabc")
+        self.assertEqual(seen, ["eth_getTransactionCount", "eth_sendRawTransaction"])
+
 
 
 if __name__ == "__main__":
