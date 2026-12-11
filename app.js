@@ -99,6 +99,103 @@ function shortAddr(addr) {
 
 function setProgress(text) { $("progress").textContent = text; }
 
+function setLine(id, text) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text || "";
+}
+
+function errorCode(err) {
+  if (!err) return "";
+  if (typeof err.code === "number") return err.code;
+  if (err.code === "ACTION_REJECTED") return 4001;
+  if (err.error && typeof err.error.code === "number") return err.error.code;
+  if (err.info && err.info.error && typeof err.info.error.code === "number") return err.info.error.code;
+  const msg = String(err.message || "");
+  if (msg.indexOf("-32002") >= 0) return -32002;
+  if (msg.indexOf("4001") >= 0) return 4001;
+  return "";
+}
+
+function errorText(err) {
+  const code = errorCode(err);
+  if (code === -32002) return "MetaMask already has a connect request waiting. Click the MetaMask fox icon in your browser toolbar to approve it.";
+  if (code === 4001) return "Connection cancelled.";
+  const msg = String((err && (err.shortMessage || err.message)) || "").trim();
+  if (!msg) return "Something went wrong.";
+  return msg.length > 160 ? msg.slice(0, 160) : msg;
+}
+
+function clearStoredPayment() {
+  [localStorage, sessionStorage].forEach(function (store) {
+    if (!store) return;
+    const keys = [];
+    for (let i = 0; i < store.length; i++) keys.push(store.key(i));
+    keys.forEach(function (key) {
+      const low = String(key || "").toLowerCase();
+      if (!low || low === LEDGER_KEY.toLowerCase() || low.indexOf("ledger") >= 0 || low.indexOf("terms") >= 0) return;
+      const payment = low.indexOf("wallet") >= 0 || low.indexOf("signature") >= 0 || low.indexOf("token") >= 0 || /(^|[._-])tx($|[._-])/.test(low);
+      if (payment && low.indexOf("lightreceipt") >= 0) store.removeItem(key);
+    });
+  });
+}
+
+function clearSession() {
+  state.wallet = "";
+  state.signer = null;
+  state.tx = "";
+  state.signature = "";
+  state.token = "";
+  state.credited = 0;
+  clearStoredPayment();
+  const connectBtn = $("connect");
+  if (connectBtn) {
+    connectBtn.hidden = false;
+    connectBtn.disabled = false;
+    connectBtn.textContent = "Connect Wallet";
+  }
+  setLine("wallet-status", "");
+  refreshQuote();
+}
+
+async function disconnectWallet() {
+  try {
+    if (window.ethereum && window.ethereum.request) {
+      await window.ethereum.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] });
+    }
+  } catch (err) { /* wallet does not revoke, or the user dismissed it */ }
+  clearSession();
+}
+
+function watchAccounts() {
+  const eth = window.ethereum;
+  if (!eth || eth.__lrWatch || !eth.on) return;
+  eth.__lrWatch = true;
+  eth.on("accountsChanged", async function (accounts) {
+    const list = Array.isArray(accounts) ? accounts : [];
+    if (!list.length) {
+      clearSession();
+      return;
+    }
+    const next = String(list[0] || "").toLowerCase();
+    if (!next || next === state.wallet) return;
+    state.tx = "";
+    state.signature = "";
+    state.token = "";
+    state.credited = 0;
+    clearStoredPayment();
+    state.wallet = next;
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      state.signer = await provider.getSigner();
+    } catch (err) {
+      state.signer = null;
+      setLine("wallet-status", errorText(err));
+    }
+    refreshQuote();
+  });
+}
+
 function parseCsv(text) {
   const rows = [];
   let row = [];
@@ -154,6 +251,11 @@ function refreshQuote() {
   $("pay").textContent = "Pay " + totalText;
   $("rows-left").textContent = state.credited + " rows left";
   $("wallet-label").textContent = shortAddr(state.wallet);
+  const connectBtn = $("connect");
+  const disconnectBtn = $("disconnect");
+  const connected = !!state.wallet;
+  if (connectBtn && connectBtn.textContent !== "Check MetaMask…") connectBtn.hidden = connected;
+  if (disconnectBtn) disconnectBtn.hidden = !connected;
   const on = !!(state.config && state.config.paymentsOn);
   $("pay").disabled = !on || state.running || rows.length < 1;
   $("run").disabled = !on || state.running || !state.tx;
@@ -208,30 +310,50 @@ async function loadSample() {
 }
 
 async function connect() {
-  if (!window.ethereum) { setProgress("No wallet found in this browser."); return; }
-  const provider = new ethers.BrowserProvider(window.ethereum);
-  await provider.send("eth_requestAccounts", []);
-  const net = await provider.getNetwork();
-  if (Number(net.chainId) !== 9200) {
-    try {
-      await provider.send("wallet_switchEthereumChain", [{ chainId: "0x23f0" }]);
-    } catch (err) {
-      if (err && err.code === 4902) {
-        await provider.send("wallet_addEthereumChain", [{
-          chainId: "0x23f0",
-          chainName: "Lightchain",
-          nativeCurrency: { name: "LCAI", symbol: "LCAI", decimals: 18 },
-          rpcUrls: ["https://rpc.mainnet.lightchain.ai"],
-        }]);
-      } else {
-        setProgress("Switch the wallet to Lightchain.");
-        return;
+  const btn = $("connect");
+  setLine("wallet-status", "");
+  if (!window.ethereum) {
+    setLine("wallet-status", "No wallet found. Install MetaMask, then reload.");
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Check MetaMask…";
+  }
+  try {
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== 9200) {
+      try {
+        await provider.send("wallet_switchEthereumChain", [{ chainId: "0x23f0" }]);
+      } catch (err) {
+        if (err && err.code === 4902) {
+          await provider.send("wallet_addEthereumChain", [{
+            chainId: "0x23f0",
+            chainName: "Lightchain",
+            nativeCurrency: { name: "LCAI", symbol: "LCAI", decimals: 18 },
+            rpcUrls: ["https://rpc.mainnet.lightchain.ai"],
+          }]);
+        } else {
+          setLine("wallet-status", "Switch the wallet to Lightchain.");
+          return;
+        }
       }
     }
+    state.signer = await provider.getSigner();
+    state.wallet = (await state.signer.getAddress()).toLowerCase();
+    watchAccounts();
+    setLine("wallet-status", "");
+  } catch (err) {
+    setLine("wallet-status", errorText(err));
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Connect Wallet";
+    }
+    refreshQuote();
   }
-  state.signer = await provider.getSigner();
-  state.wallet = (await state.signer.getAddress()).toLowerCase();
-  refreshQuote();
 }
 
 function payMessage(wallet, tx) {
@@ -251,46 +373,62 @@ async function signPayment(txHash) {
 }
 
 async function pay() {
-  if (!state.config || !state.config.paymentsOn) { setProgress("Payment check is not on."); return; }
-  if (!state.signer) { setProgress("Connect a wallet first."); return; }
-  const count = Math.min(columnRows().length, Math.max(1, Number($("rows-to-run").value || 1)));
-  if (count < 1) { setProgress("Load a CSV and pick a column first."); return; }
-  const value = ethers.parseUnits(state.config.priceLcai, 18) * BigInt(count);
-  const sent = await state.signer.sendTransaction({ to: state.config.receive, value: value });
-  const mined = await sent.wait();
-  if (!mined || Number(mined.status) !== 1) { setProgress("The payment did not confirm."); return; }
+  setLine("pay-status", "");
+  const btn = $("pay");
+  if (btn) btn.disabled = true;
   try {
-    await signPayment(sent.hash);
-  } catch (err) {
-    if (String(err.message || "").indexOf("already used") >= 0) {
-      state.tx = sent.hash.toLowerCase();
-      state.signature = await state.signer.signMessage(payMessage(state.wallet, state.tx));
-      state.credited = count;
-      refreshQuote();
-      setProgress("This payment is already open. Remaining rows can still run.");
-      return;
+    if (!state.config || !state.config.paymentsOn) { setLine("pay-status", "Payment check is not on."); return; }
+    if (!state.signer) { setLine("pay-status", "Connect a wallet first."); return; }
+    const count = Math.min(columnRows().length, Math.max(1, Number($("rows-to-run").value || 1)));
+    if (count < 1) { setLine("pay-status", "Load a CSV and pick a column first."); return; }
+    const value = ethers.parseUnits(state.config.priceLcai, 18) * BigInt(count);
+    const sent = await state.signer.sendTransaction({ to: state.config.receive, value: value });
+    const mined = await sent.wait();
+    if (!mined || Number(mined.status) !== 1) { setLine("pay-status", "The payment did not confirm."); return; }
+    try {
+      await signPayment(sent.hash);
+    } catch (err) {
+      if (String(err.message || "").indexOf("already used") >= 0) {
+        state.tx = sent.hash.toLowerCase();
+        state.signature = await state.signer.signMessage(payMessage(state.wallet, state.tx));
+        state.credited = count;
+        setLine("pay-status", "This payment is already open. Remaining rows can still run.");
+        return;
+      }
+      setLine("pay-status", errorText(err));
     }
-    setProgress(err.message || "Payment was not accepted.");
+  } catch (err) {
+    setLine("pay-status", errorText(err));
+  } finally {
+    refreshQuote();
   }
 }
 
 async function useExisting() {
-  if (!state.signer) { setProgress("Connect a wallet first."); return; }
-  const tx = ($("tx-existing").value || "").trim();
-  if (!tx) { setProgress("Paste the payment transaction."); return; }
+  setLine("pay-status", "");
+  const btn = $("use-tx");
+  if (btn) btn.disabled = true;
   try {
-    await signPayment(tx);
-  } catch (err) {
-    if (String(err.message || "").indexOf("already used") >= 0) {
-      state.tx = tx.toLowerCase();
-      state.signature = await state.signer.signMessage(payMessage(state.wallet, state.tx));
-      state.token = "";
-      state.credited = Math.max(1, Number($("rows-to-run").value || 1));
-      refreshQuote();
-      setProgress("This payment is already open. Remaining rows can still run.");
-      return;
+    if (!state.signer) { setLine("pay-status", "Connect a wallet first."); return; }
+    const tx = ($("tx-existing").value || "").trim();
+    if (!tx) { setLine("pay-status", "Paste the payment transaction."); return; }
+    try {
+      await signPayment(tx);
+    } catch (err) {
+      if (String(err.message || "").indexOf("already used") >= 0) {
+        state.tx = tx.toLowerCase();
+        state.signature = await state.signer.signMessage(payMessage(state.wallet, state.tx));
+        state.token = "";
+        state.credited = Math.max(1, Number($("rows-to-run").value || 1));
+        setLine("pay-status", "This payment is already open. Remaining rows can still run.");
+        return;
+      }
+      setLine("pay-status", errorText(err));
     }
-    setProgress(err.message || "Payment was not accepted.");
+  } catch (err) {
+    setLine("pay-status", errorText(err));
+  } finally {
+    refreshQuote();
   }
 }
 
@@ -790,6 +928,7 @@ async function boot() {
   listen("column", "change", refreshQuote);
   listen("rows-to-run", "input", refreshQuote);
   listen("connect", "click", connect);
+  listen("disconnect", "click", disconnectWallet);
   listen("pay", "click", pay);
   listen("use-tx", "click", useExisting);
   listen("run", "click", runBatch);
@@ -811,6 +950,7 @@ async function boot() {
   const measuring = params.get("measure");
   step("show", function () { show(measuring || "batch"); });
   if (params.get("sample") === "1") await step("loadSample", loadSample);
+  step("watchAccounts", watchAccounts);
   if (!measuring) step("loadConfig", loadConfig);
   else {
     state.config = { model: "llama3-8b", secondModel: "off", priceLcai: "0.025", chainFeeLcai: "0.02", paymentsOn: false, receive: "" };

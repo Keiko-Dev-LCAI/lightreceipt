@@ -10,10 +10,10 @@
   <meta name="apple-mobile-web-app-title" content="LightReceipt">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#5B4BFF">
-  <link rel="manifest" href="manifest.json?v=20261211">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=20261211">
-  <link rel="apple-touch-icon" href="icon-192.png?v=20261211">
-  <link rel="stylesheet" href="site.css?v=20261211">
+  <link rel="manifest" href="manifest.json?v=20261211b">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=20261211b">
+  <link rel="apple-touch-icon" href="icon-192.png?v=20261211b">
+  <link rel="stylesheet" href="site.css?v=20261211b">
 </head>
 <body>
   <div class="app">
@@ -35,8 +35,12 @@
           <span>Built on Lightchain</span>
         </div>
         <span id="rows-left">0 rows left</span>
-        <span id="wallet-label">Not connected</span>
-        <button id="connect" class="primary" type="button">Connect Wallet</button>
+        <div class="wallet-box">
+          <span id="wallet-label">Not connected</span>
+          <button id="connect" class="primary" type="button">Connect Wallet</button>
+          <button id="disconnect" class="ghost" type="button" hidden>Disconnect</button>
+          <p id="wallet-status"></p>
+        </div>
       </div>
     </header>
     <main>
@@ -59,6 +63,7 @@
             <p id="price-line">Price per row</p>
             <p id="total-line"></p>
             <button id="pay" class="primary" type="button">Pay</button>
+            <p id="pay-status"></p>
             <p id="chain-fee">The server pays the chain fee.</p>
             <p id="payment-off">Payment check is not on.</p>
             <button id="already-paid" class="linkish" type="button">Already paid?</button>
@@ -208,10 +213,10 @@
     </div>
   </div>
   <pre id="measure"></pre>
-  <script src="config.js?v=20261211"></script>
-  <script src="vendor/ethers-6.13.2.umd.min.js?v=20261211"></script>
-  <script src="verify.js?v=20261211"></script>
-  <script src="terms.js?v=20261211"></script>
-  <script src="app.js?v=20261211"></script>
+  <script src="config.js?v=20261211b"></script>
+  <script src="vendor/ethers-6.13.2.umd.min.js?v=20261211b"></script>
+  <script src="verify.js?v=20261211b"></script>
+  <script src="terms.js?v=20261211b"></script>
+  <script src="app.js?v=20261211b"></script>
 </body>
 </html>
