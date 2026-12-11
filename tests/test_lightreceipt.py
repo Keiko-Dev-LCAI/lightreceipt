@@ -22,6 +22,9 @@ from server.live import (
     build_runner, claim_timeout_data, claim_timeout_sender, ciphertext_from_completion,
     parse_job_completed, require_delegate, selector, set_allowance, wait_for_completion,
 )
+from server.setup_wallet import (
+    ALLOWANCE_GAS, DEPOSIT_GAS, MIN_NATIVE_WEI, ValueChain, format_report, fund, lcai_to_wei,
+)
 from server.pay import CreditStore, check_native_payment, pay_message, payment_fields, price_wei, rows_covered
 from server.receipt import FORMAT_ID, NOTICE, build_receipt
 from server.verify import check_receipt
@@ -754,6 +757,174 @@ class LiveTests(unittest.TestCase):
         out = chain.send(claim_timeout_data(4), GAS_LIMIT, 1)
         self.assertEqual(out, "0xabc")
         self.assertEqual(seen, ["eth_getTransactionCount", "eth_sendRawTransaction"])
+
+
+
+class _SetupChain:
+    def __init__(self, native, price):
+        self.native = native
+        self.price = price
+        self.allowance_wei = 0
+        self.sent = []
+
+    def native_wei(self):
+        return self.native
+
+    def gas_price(self):
+        return self.price
+
+    def allowance(self, delegate):
+        return self.allowance_wei
+
+    def send(self, data, gas, price, value):
+        self.sent.append((bytes(data), gas, price, int(value)))
+        if bytes(data).startswith(selector("setDelegateAllowance(address,uint256)")):
+            self.allowance_wei = int.from_bytes(bytes(data)[-32:], "big")
+        return "0x" + ("%02x" % len(self.sent)) * 32
+
+
+def _setup_balances(first, later):
+    state = {"n": 0}
+
+    def get_balance():
+        state["n"] += 1
+        if state["n"] == 1:
+            return first
+        return later
+
+    return get_balance, state
+
+
+class SetupTests(unittest.TestCase):
+    def test_deposit_amount_is_required_and_exact(self):
+        with self.assertRaises(RuntimeError):
+            lcai_to_wei("")
+        with self.assertRaises(RuntimeError):
+            lcai_to_wei("  ")
+        with self.assertRaises(RuntimeError):
+            lcai_to_wei("0")
+        self.assertEqual(lcai_to_wei("9.5"), 9_500_000_000_000_000_000)
+
+    def test_new_delegate_deposits_and_authorizes_then_caps(self):
+        delegate = "0x" + "ab" * 20
+        deposit = lcai_to_wei("9.5")
+        chain = _SetupChain(10 * 10**18, 1)
+        later = {"delegate": delegate, "delegateAuthorized": True, "balance": deposit}
+        get_balance, state = _setup_balances(
+            {"delegate": delegate, "delegateAuthorized": False, "balance": 0},
+            later,
+        )
+        pauses = []
+        calls = []
+
+        def http(method, path, body, headers):
+            calls.append((method, path, dict(headers or {})))
+            if path.startswith("/api/auth/challenge"):
+                return 200, {"message": "sign this"}
+            if path == "/api/auth/verify":
+                return 200, {"token": "jwt-test"}
+            if path == "/api/balance":
+                return 200, get_balance()
+            raise AssertionError(path)
+
+        session = GatewaySession("0x" + "11" * 20, lambda message: "0xsig", http)
+        result = fund(lambda: session.get_json("/api/balance"), chain, deposit, lambda: pauses.append(1))
+        self.assertEqual(pauses, [])
+        self.assertEqual(len(chain.sent), 2)
+        self.assertTrue(chain.sent[0][0].startswith(selector("depositAndAuthorize(address)")))
+        self.assertEqual(chain.sent[0][1], DEPOSIT_GAS)
+        self.assertEqual(chain.sent[0][3], deposit)
+        self.assertTrue(chain.sent[1][0].startswith(selector("setDelegateAllowance(address,uint256)")))
+        self.assertEqual(chain.sent[1][1], ALLOWANCE_GAS)
+        self.assertEqual(chain.sent[1][3], 0)
+        self.assertEqual(int.from_bytes(chain.sent[1][0][-32:], "big"), CAP_WEI)
+        self.assertTrue(result["delegateAuthorized"])
+        self.assertEqual(result["prepaid"], deposit)
+        self.assertEqual(result["allowance"], CAP_WEI)
+        self.assertEqual(sum(1 for row in calls if "challenge" in row[1]), 1)
+        self.assertEqual(calls[-1][2].get("Authorization"), "Bearer jwt-test")
+        report = format_report(result)
+        self.assertIn("prepaid %s" % deposit, report)
+        self.assertIn("delegateAuthorized true", report)
+        self.assertNotIn("private", report.lower())
+
+    def test_authorized_delegate_uses_plain_deposit(self):
+        delegate = "0x" + "cd" * 20
+        deposit = lcai_to_wei("9.5")
+        chain = _SetupChain(deposit + MIN_NATIVE_WEI, 1)
+        get_balance, _state = _setup_balances(
+            {"delegate": delegate, "delegateAuthorized": True, "balance": 0},
+            {"delegate": delegate, "delegateAuthorized": True, "balance": deposit},
+        )
+        result = fund(get_balance, chain, deposit, lambda: None)
+        self.assertEqual(chain.sent[0][0], selector("deposit()"))
+        self.assertEqual(chain.sent[0][3], deposit)
+        self.assertEqual(result["allowance"], CAP_WEI)
+
+    def test_missing_delegate_and_high_gas_and_low_native_send_nothing(self):
+        deposit = lcai_to_wei("9.5")
+        chain = _SetupChain(10 * 10**18, 1)
+        with self.assertRaises(RuntimeError):
+            fund(lambda: {"delegate": "", "delegateAuthorized": False, "balance": 0}, chain, deposit, lambda: None)
+        with self.assertRaises(RuntimeError):
+            fund(lambda: {"delegate": "0x1234", "delegateAuthorized": False, "balance": 0}, chain, deposit, lambda: None)
+        self.assertEqual(chain.sent, [])
+        hot = _SetupChain(10 * 10**18, (GAS_CAP_WEI // DEPOSIT_GAS) + 1)
+        with self.assertRaises(RuntimeError):
+            fund(
+                lambda: {"delegate": "0x" + "ab" * 20, "delegateAuthorized": False, "balance": 0},
+                hot, deposit, lambda: None,
+            )
+        self.assertEqual(hot.sent, [])
+        short = _SetupChain(deposit + MIN_NATIVE_WEI - 1, 1)
+        with self.assertRaises(RuntimeError):
+            fund(
+                lambda: {"delegate": "0x" + "ab" * 20, "delegateAuthorized": False, "balance": 0},
+                short, deposit, lambda: None,
+            )
+        self.assertEqual(short.sent, [])
+
+    def test_balance_is_reread_until_it_shows_the_deposit(self):
+        delegate = "0x" + "ab" * 20
+        deposit = lcai_to_wei("1")
+        chain = _SetupChain(deposit + MIN_NATIVE_WEI, 1)
+        seen = {"n": 0}
+
+        def get_balance():
+            seen["n"] += 1
+            if seen["n"] < 4:
+                return {"delegate": delegate, "delegateAuthorized": False, "balance": 0}
+            return {"delegate": delegate, "delegateAuthorized": True, "balance": deposit}
+
+        pauses = []
+        result = fund(get_balance, chain, deposit, lambda: pauses.append(1))
+        self.assertEqual(pauses, [1, 1])
+        self.assertEqual(seen["n"], 4)
+        self.assertEqual(result["prepaid"], deposit)
+        self.assertEqual(len(result["txs"]), 2)
+
+    def test_value_chain_signs_the_deposit_value_on_a_fake_rpc(self):
+        account = Account.create()
+        seen = []
+
+        def rpc(method, params):
+            seen.append((method, params))
+            if method == "eth_getTransactionCount":
+                return "0x2"
+            if method == "eth_sendRawTransaction":
+                return "0x" + "44" * 32
+            raise AssertionError(method)
+
+        chain = ValueChain(rpc, account.key)
+        data = selector("deposit()")
+        out = chain.send(data, DEPOSIT_GAS, 1, lcai_to_wei("9.5"))
+        self.assertEqual(out, "0x" + "44" * 32)
+        raw = seen[-1][1][0]
+        self.assertTrue(str(raw).startswith("0x"))
+        with self.assertRaises(RuntimeError):
+            chain.send(data, DEPOSIT_GAS, (GAS_CAP_WEI // DEPOSIT_GAS) + 1, 1)
+        self.assertEqual(ALLOWANCE_GAS, 120_000)
+
 
 
 
