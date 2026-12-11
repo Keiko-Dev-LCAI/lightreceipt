@@ -760,42 +760,62 @@ function layoutReport(view) {
 }
 
 async function boot() {
+  function listen(id, type, fn) {
+    const el = $(id);
+    if (!el) {
+      console.error("LightReceipt: missing #" + id);
+      return;
+    }
+    el.addEventListener(type, fn);
+  }
+  async function step(name, fn) {
+    try {
+      return await fn();
+    } catch (err) {
+      console.error("LightReceipt: " + name + " failed", err);
+    }
+  }
   document.querySelectorAll(".nav-btn").forEach(function (btn) {
     btn.addEventListener("click", function () { show(btn.getAttribute("data-view")); });
   });
-  $("csv-file").addEventListener("change", onFile);
-  if ($("load-sample")) $("load-sample").addEventListener("click", loadSample);
-  if ($("already-paid")) $("already-paid").addEventListener("click", function () {
+  listen("csv-file", "change", onFile);
+  listen("load-sample", "click", loadSample);
+  listen("already-paid", "click", function () {
     const box = $("tx-box");
     if (box) box.hidden = !box.hidden;
+    else console.error("LightReceipt: missing #tx-box");
   });
-  $("template").addEventListener("change", applyTemplate);
-  $("csv").addEventListener("input", onCsvText);
-  $("column").addEventListener("change", refreshQuote);
-  $("rows-to-run").addEventListener("input", refreshQuote);
-  $("connect").addEventListener("click", connect);
-  $("pay").addEventListener("click", pay);
-  $("use-tx").addEventListener("click", useExisting);
-  $("run").addEventListener("click", runBatch);
-  $("download-bundle").addEventListener("click", function () { downloadBundle(loadLedger().entries); });
-  $("export-csv").addEventListener("click", exportCsv);
-  $("clear-ledger").addEventListener("click", clearLedger);
-  $("verify-now").addEventListener("click", verifyNow);
-  fillTemplates();
+  listen("template", "change", applyTemplate);
+  listen("csv", "input", onCsvText);
+  listen("column", "change", refreshQuote);
+  listen("rows-to-run", "input", refreshQuote);
+  listen("connect", "click", connect);
+  listen("pay", "click", pay);
+  listen("use-tx", "click", useExisting);
+  listen("run", "click", runBatch);
+  listen("download-bundle", "click", function () { downloadBundle(loadLedger().entries); });
+  listen("export-csv", "click", exportCsv);
+  listen("clear-ledger", "click", clearLedger);
+  listen("verify-now", "click", verifyNow);
+  step("fillTemplates", fillTemplates);
   const params = new URLSearchParams(location.search);
-  if (params.get("sample") === "1") $("template").value = TEMPLATES[0].id;
-  applyTemplate();
-  fillColumns();
-  renderLedger();
-  renderRun([]);
+  if (params.get("sample") === "1") {
+    const template = $("template");
+    if (template) template.value = TEMPLATES[0].id;
+    else console.error("LightReceipt: missing #template");
+  }
+  step("applyTemplate", applyTemplate);
+  step("fillColumns", fillColumns);
+  step("renderLedger", renderLedger);
+  step("renderRun", function () { renderRun([]); });
   const measuring = params.get("measure");
-  show(measuring || "batch");
-  if (params.get("sample") === "1") await loadSample();
-  if (!measuring) loadConfig();
+  step("show", function () { show(measuring || "batch"); });
+  if (params.get("sample") === "1") await step("loadSample", loadSample);
+  if (!measuring) step("loadConfig", loadConfig);
   else {
     state.config = { model: "llama3-8b", secondModel: "off", priceLcai: "0.025", chainFeeLcai: "0.02", paymentsOn: false, receive: "" };
-    refreshQuote();
-    if (measuring === "ledger") seedLedger();
+    step("refreshQuote", refreshQuote);
+    if (measuring === "ledger") step("seedLedger", seedLedger);
   }
   if (measuring && $("measure")) {
     $("measure").textContent = "pending";
