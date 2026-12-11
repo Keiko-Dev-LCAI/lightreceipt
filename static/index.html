@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LightReceipt</title>
+  <style>
+    @font-face {
+      font-family: Inter;
+      src: url("fonts/InterVariable.woff2") format("woff2");
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    :root {
+      --on-accent: #0a0f1e;
+      --primary: #5B4BFF;
+      --secondary: #DD00AC;
+      --dark: #14152C;
+      --light: #CCCEEF;
+      --grad-end: #EE11FB;
+      --ok: #3DDC97;
+      --bad: #FF5D73;
+      --wait: #F0C14A;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; overflow: hidden; background: var(--dark); color: var(--light); font-family: Inter, sans-serif; font-size: 14px; line-height: 1.35; }
+    button, input, select, textarea { font: inherit; color: var(--light); }
+    button { cursor: pointer; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 18px; font-weight: 600; }
+    h2 { font-size: 15px; font-weight: 600; }
+    .app { height: 100%; display: flex; flex-direction: column; }
+    .top, .foot { flex: none; display: flex; align-items: center; gap: 16px; padding: 0 16px; }
+    .top { height: 48px; border-bottom: 1px solid var(--light); justify-content: space-between; }
+    .foot { height: 32px; border-top: 1px solid var(--light); white-space: nowrap; }
+    .wordmark { display: flex; align-items: center; gap: 8px; }
+    .mark-sq { width: 14px; height: 14px; background: linear-gradient(90deg, var(--primary), var(--grad-end)); }
+    .top-meta { display: flex; align-items: center; gap: 12px; }
+    .mid { flex: 1; min-height: 0; display: flex; }
+    .side { width: 180px; flex: none; border-right: 1px solid var(--light); display: flex; flex-direction: column; gap: 6px; padding: 12px; }
+    .nav-btn { background: transparent; color: var(--light); border: 0; border-left: 2px solid transparent; text-align: left; padding: 8px 10px; }
+    .nav-btn[aria-current="page"] { border-left-color: var(--secondary); color: var(--secondary); }
+    .built { margin-top: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .built img { width: 28px; height: 28px; flex: none; }
+    main { flex: 1; min-width: 0; min-height: 0; padding: 12px; display: flex; }
+    .view { flex: 1; min-width: 0; min-height: 0; display: flex; gap: 12px; }
+    .view-col { flex-direction: column; }
+    .panel { flex: 1; min-width: 0; min-height: 0; border: 1px solid var(--light); padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+    .primary { background: linear-gradient(90deg, var(--primary), var(--grad-end)); color: var(--dark); border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
+    .primary:disabled { opacity: 0.45; }
+    .ghost { background: transparent; color: var(--light); border: 1px solid var(--light); border-radius: 8px; padding: 8px 12px; }
+    textarea, input, select { background: var(--dark); border: 1px solid var(--light); border-radius: 6px; padding: 6px 8px; }
+    textarea { flex: 1; min-height: 0; resize: none; overflow: auto; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .stats { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .stat { border: 1px solid var(--light); padding: 8px 12px; }
+    .stat b { display: block; font-size: 22px; font-weight: 600; }
+    .table-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--light); }
+    #ledger-body { flex: 1; min-height: 0; overflow: auto; }
+    #ledger-body table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    #ledger-body th, #ledger-body td { text-align: left; padding: 0 8px; height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #ledger-body th { position: sticky; top: 0; background: var(--dark); height: 32px; }
+    .status-completed { color: var(--ok); }
+    .status-failed { color: var(--bad); }
+    .status-waiting { color: var(--wait); }
+    .result-word { font-size: 28px; font-weight: 600; }
+    .drop { border: 1px dashed var(--light); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    #answer-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-height: 20px; }
+    #measure { position: fixed; width: 1px; height: 1px; overflow: hidden; margin: 0; }
+    ul { margin: 0; padding-left: 18px; }
+    li { margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="wordmark"><span class="mark-sq" aria-hidden="true"></span><h1>LightReceipt</h1></div>
+      <div class="top-meta">
+        <span id="rows-left">0 rows left</span>
+        <span id="wallet-label">Not connected</span>
+        <button id="connect" class="primary" type="button">Connect Wallet</button>
+      </div>
+    </header>
+    <div class="mid">
+      <nav class="side">
+        <button class="nav-btn" type="button" data-view="batch">Batch</button>
+        <button class="nav-btn" type="button" data-view="ledger">Ledger</button>
+        <button class="nav-btn" type="button" data-view="verify">Verify</button>
+        <button class="nav-btn" type="button" data-view="help">Help</button>
+        <div class="built">
+          <img src="brand/symbol-light.svg" width="28" height="28" alt="">
+          <span>Built on Lightchain</span>
+        </div>
+      </nav>
+      <main>
+        <section id="view-batch" class="view">
+          <section class="panel">
+            <h2>CSV and column</h2>
+            <p>The first row names the columns. Each cell in the column you pick is one row.</p>
+            <input id="csv-file" type="file" accept=".csv,text/csv">
+            <button id="load-sample" class="ghost" type="button">Load sample</button>
+            <label>Column <select id="column"></select></label>
+            <textarea id="csv" aria-label="CSV text" placeholder="item"></textarea>
+          </section>
+          <section class="panel">
+            <h2>Rows, price, and pay</h2>
+            <p id="model-line">llama3-8b only. Other models are off.</p>
+            <p><span id="row-count">0</span> rows in this column.</p>
+            <label>Rows to run <input id="rows-to-run" type="number" min="1" value="1"></label>
+            <p id="price-line">0.025 LCAI per row</p>
+            <p id="total-line">0.000 LCAI for 0 rows</p>
+            <p id="chain-fee">The server pays the 0.02 LCAI chain fee.</p>
+            <p id="receive-line">Receive address is not set.</p>
+            <p id="payment-off">Payment check is not on.</p>
+            <div class="row-actions">
+              <button id="pay" class="primary" type="button">Pay</button>
+            </div>
+            <label>Already paid <input id="tx-existing" type="text" placeholder="0xYourTx" autocomplete="off"></label>
+            <button id="use-tx" class="ghost" type="button">Sign this payment</button>
+          </section>
+          <section class="panel">
+            <h2>Run</h2>
+            <p id="keep-open">Keep this tab open until the bundle downloads. Each finished row is saved in this browser before the next row starts.</p>
+            <p id="progress">One row runs at a time.</p>
+            <button id="run" class="primary" type="button">Run rows</button>
+          </section>
+        </section>
+        <section id="view-ledger" class="view view-col" hidden>
+          <div class="stats">
+            <div class="stat"><b id="stat-run">0</b><span>Rows run</span></div>
+            <div class="stat"><b id="stat-ok">0</b><span>Completed</span></div>
+            <div class="stat"><b id="stat-bad">0</b><span>Failed</span></div>
+            <div class="stat"><b id="stat-spent">0.000</b><span>LCAI spent</span></div>
+          </div>
+          <div class="table-panel">
+            <div id="ledger-body">
+              <table>
+                <thead><tr><th>Time</th><th>Row</th><th>Model</th><th>Fee</th><th>Status</th></tr></thead>
+                <tbody id="ledger-rows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="row-actions">
+            <button id="download-bundle" class="primary" type="button">Download bundle</button>
+            <button id="export-csv" class="ghost" type="button">Export CSV</button>
+            <button id="clear-ledger" class="ghost" type="button">Clear this browser</button>
+          </div>
+        </section>
+        <section id="view-verify" class="view" hidden>
+          <section class="panel">
+            <h2>Receipt and key</h2>
+            <p>Drop the receipt and, if you have it, the separate key file. The check reads chain 9200 here. Nothing is sent to the server.</p>
+            <div class="drop">
+              <label>Receipt <input id="receipt-file" type="file" accept="application/json,.json"></label>
+              <label>Session key <input id="key-file" type="file" accept=".sessionkey,.txt"></label>
+            </div>
+            <button id="verify-now" class="primary" type="button">Verify</button>
+          </section>
+          <section class="panel">
+            <h2>Result</h2>
+            <p id="verify-result" class="result-word">Waiting</p>
+            <p id="verify-reasons"></p>
+            <p id="answer-line"></p>
+          </section>
+        </section>
+        <section id="view-help" class="view" hidden>
+          <section class="panel">
+            <h2>How a batch works</h2>
+            <ul>
+              <li>Pick one column. Each cell is one llama3-8b row.</li>
+              <li>You pay the price per row, in LCAI, to the receive address.</li>
+              <li>The server pays the chain fee from its own balance.</li>
+              <li>Other models stay off until their own fee is priced.</li>
+              <li>One payment covers whole rows. A leftover fraction is not returned.</li>
+              <li>A failed row is tried once more. If it fails again, the row stays failed and the count comes back. No coin is sent from the receive address.</li>
+            </ul>
+          </section>
+          <section class="panel">
+            <h2>What the receipt holds</h2>
+            <ul>
+              <li>The receipt holds the answer ciphertext and the chain hashes. It does not hold the session key or the prompt.</li>
+              <li>The LightReceipt server saw this prompt while the job ran. The worker that ran the job read the prompt to answer it. The disputer received a wrapped copy of the session key. The chain keeps the hashes.</li>
+              <li>The key file sits beside the receipt in the bundle, in its own folder.</li>
+              <li>With the key, this browser can show that the readable answer matches the ciphertext.</li>
+              <li>Verify reads chain 9200 in this browser. A renamed format is flagged.</li>
+            </ul>
+          </section>
+        </section>
+      </main>
+    </div>
+    <footer class="foot">The app server and the worker see the prompt while a job runs.</footer>
+  </div>
+  <pre id="measure"></pre>
+  <script src="vendor/ethers-6.13.2.umd.min.js"></script>
+  <script src="verify.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
