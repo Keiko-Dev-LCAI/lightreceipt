@@ -12,6 +12,70 @@ const state = {
   clearArmed: false,
 };
 
+const API_BASE = String(window.LIGHTRECEIPT_API_BASE || "").replace(/\/$/, "");
+const MAX_PROMPT = 8000;
+const TEMPLATES = [
+  { group: "Agencies and ops", id: "product", name: "Product descriptions", line: "One sentence a client can check.", prompt: "Write one sentence describing this product: {row}", sample: "samples/agencies.csv" },
+  { group: "Agencies and ops", id: "review", name: "Review summaries", line: "A short summary of one review.", prompt: "Summarize this review in one sentence: {row}", sample: "samples/agencies.csv" },
+  { group: "Agencies and ops", id: "ticket", name: "Ticket tags", line: "A few tags for one support ticket.", prompt: "Suggest three short tags for this ticket: {row}", sample: "samples/agencies.csv" },
+  { group: "Agencies and ops", id: "meeting", name: "Meeting-note summaries", line: "A short summary of one meeting note.", prompt: "Summarize this meeting note in one sentence: {row}", sample: "samples/agencies.csv" },
+  { group: "Agencies and ops", id: "catalog", name: "Catalog cleanup", line: "A cleaned catalog line.", prompt: "Clean this catalog line into a short title: {row}", sample: "samples/agencies.csv" },
+  { group: "Bookkeepers and finance", id: "category", name: "Transaction categories", line: "A category for one transaction line.", prompt: "Give this transaction a short category: {row}", sample: "samples/bookkeepers.csv" },
+  { group: "Bookkeepers and finance", id: "invoice", name: "Invoice line summary", line: "A short note on one invoice line.", prompt: "Summarize this invoice line in one sentence: {row}", sample: "samples/bookkeepers.csv" },
+  { group: "Bookkeepers and finance", id: "expense", name: "Expense line summary", line: "A short note on one expense line.", prompt: "Summarize this expense line in one sentence: {row}", sample: "samples/bookkeepers.csv" },
+  { group: "Bookkeepers and finance", id: "statement", name: "Statement notes", line: "A first-pass note on one statement line.", prompt: "Write a first-pass note on this statement line: {row}", sample: "samples/bookkeepers.csv" },
+  { group: "Legal", id: "clause", name: "Clause summary", line: "A short summary of one clause.", prompt: "Summarize this clause in one sentence: {row}", sample: "samples/legal.csv" },
+  { group: "Legal", id: "document", name: "Document note", line: "A first-pass note on one document passage.", prompt: "Write a first-pass note on this passage: {row}", sample: "samples/legal.csv" },
+  { group: "Insurance", id: "claim", name: "Claim-note summary", line: "A short summary of one claim note.", prompt: "Summarize this claim note in one sentence: {row}", sample: "samples/insurance.csv" },
+  { group: "Insurance", id: "policy", name: "Policy-document summary", line: "A short summary of one policy passage.", prompt: "Summarize this policy passage in one sentence: {row}", sample: "samples/insurance.csv" },
+  { group: "Compliance", id: "check", name: "Policy check", line: "A first-pass check of one text against the policy in the prompt.", prompt: "Policy: made-up shop rules. Say whether this text fits, in one sentence: {row}", sample: "samples/compliance.csv" },
+  { group: "Your own", id: "own", name: "Write your own", line: "The row text is added at the end of your prompt.", prompt: "", sample: "samples/agencies.csv" },
+];
+
+function api(path) { return API_BASE + path; }
+
+function currentTemplate() {
+  const id = $("template") ? $("template").value : "";
+  for (let i = 0; i < TEMPLATES.length; i++) {
+    if (TEMPLATES[i].id === id) return TEMPLATES[i];
+  }
+  return TEMPLATES[0];
+}
+
+function fillTemplates() {
+  const select = $("template");
+  if (!select) return;
+  select.innerHTML = "";
+  let group = null;
+  let box = null;
+  TEMPLATES.forEach(function (item) {
+    if (item.group !== group) {
+      group = item.group;
+      box = document.createElement("optgroup");
+      box.label = group;
+      select.appendChild(box);
+    }
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name;
+    box.appendChild(option);
+  });
+}
+
+function applyTemplate() {
+  const item = currentTemplate();
+  $("template-line").textContent = item.line;
+  $("prompt").value = item.prompt;
+}
+
+function composePrompt(cell) {
+  const prompt = ($("prompt").value || "").replace(/^\s+|\s+$/g, "");
+  if (!prompt) return cell;
+  if (prompt.indexOf("{row}") >= 0) return prompt.split("{row}").join(cell);
+  return prompt + "\n" + cell;
+}
+
+
 function $(id) { return document.getElementById(id); }
 
 function loadLedger() {
@@ -110,7 +174,7 @@ function show(view) {
 
 async function loadConfig() {
   try {
-    const res = await fetch("/api/config");
+    const res = await fetch(api("/api/config"));
     state.config = await res.json();
   } catch (err) {
     state.config = null;
@@ -129,7 +193,9 @@ async function onFile(event) {
 }
 
 async function loadSample() {
-  const res = await fetch("/sample.csv");
+  const item = currentTemplate();
+  const res = await fetch(item.sample);
+  if (!res.ok) { setProgress("The sample did not load."); return; }
   $("csv").value = await res.text();
   fillColumns();
 }
@@ -168,7 +234,7 @@ function payMessage(wallet, tx) {
 async function signPayment(txHash) {
   const tx = txHash.toLowerCase();
   const signature = await state.signer.signMessage(payMessage(state.wallet, tx));
-  const opened = await postJson("/api/pay", { wallet: state.wallet, tx: tx, signature: signature });
+  const opened = await postJson(api("/api/pay"), { wallet: state.wallet, tx: tx, signature: signature });
   state.tx = opened.tx;
   state.signature = signature;
   state.token = opened.token || "";
@@ -270,12 +336,19 @@ async function runBatch() {
     putEntry(entry);
     setProgress("Row " + (i + 1) + " of " + limit + " is running. Keep this tab open.");
     try {
-      const body = await postJson("/api/jobs", {
+      const composed = composePrompt(rows[i]);
+      if (composed.length > MAX_PROMPT) {
+        entry.status = "failed";
+        putEntry(entry);
+        setProgress("That row is longer than 8,000 characters.");
+        break;
+      }
+      const body = await postJson(api("/api/jobs"), {
         wallet: state.wallet,
         tx: state.tx,
         signature: state.signature,
         token: state.token,
-        prompt: rows[i],
+        prompt: composed,
         model: state.config.model,
       });
       entry.status = body.receipt && body.receipt.status ? body.receipt.status : "completed";
@@ -604,6 +677,7 @@ async function boot() {
   });
   $("csv-file").addEventListener("change", onFile);
   $("load-sample").addEventListener("click", loadSample);
+  $("template").addEventListener("change", applyTemplate);
   $("csv").addEventListener("input", onCsvText);
   $("column").addEventListener("change", refreshQuote);
   $("rows-to-run").addEventListener("input", refreshQuote);
@@ -615,6 +689,8 @@ async function boot() {
   $("export-csv").addEventListener("click", exportCsv);
   $("clear-ledger").addEventListener("click", clearLedger);
   $("verify-now").addEventListener("click", verifyNow);
+  fillTemplates();
+  applyTemplate();
   fillColumns();
   renderLedger();
   const params = new URLSearchParams(location.search);
