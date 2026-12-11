@@ -10,6 +10,7 @@ const state = {
   credited: 0,
   running: false,
   clearArmed: false,
+  runRows: [],
 };
 
 const API_BASE = String(window.LIGHTRECEIPT_API_BASE || "").replace(/\/$/, "");
@@ -148,19 +149,24 @@ function refreshQuote() {
   const price = state.config ? state.config.priceLcai : "0.025";
   $("price-line").textContent = price + " LCAI per row";
   const total = (Number(price) * count);
-  $("total-line").textContent = (Number.isFinite(total) ? total.toFixed(3) : "0.000") + " LCAI for " + count + " rows";
+  const totalText = (Number.isFinite(total) ? total.toFixed(3) : "0.000") + " LCAI";
+  $("total-line").textContent = totalText + " for " + count + " rows";
+  $("pay").textContent = "Pay " + totalText;
   $("rows-left").textContent = state.credited + " rows left";
   $("wallet-label").textContent = shortAddr(state.wallet);
   const on = !!(state.config && state.config.paymentsOn);
-  $("pay").disabled = !on || state.running;
+  $("pay").disabled = !on || state.running || rows.length < 1;
   $("run").disabled = !on || state.running || !state.tx;
   $("use-tx").disabled = !on || state.running;
   $("payment-off").hidden = on;
   if (state.config) {
     $("chain-fee").textContent = "The server pays the " + state.config.chainFeeLcai + " LCAI chain fee.";
-    $("receive-line").textContent = state.config.receive || "Receive address is not set.";
     $("model-line").textContent = state.config.model + (state.config.secondModel === "off" ? " only. Other models are off." : "");
   }
+  const stepPay = $("step-pay");
+  const stepRun = $("step-run");
+  if (stepPay) stepPay.classList.toggle("is-locked", rows.length < 1);
+  if (stepRun) stepRun.classList.toggle("is-locked", !state.tx);
 }
 
 function show(view) {
@@ -198,6 +204,7 @@ async function loadSample() {
   if (!res.ok) { setProgress("The sample did not load."); return; }
   $("csv").value = await res.text();
   fillColumns();
+  setProgress("Sample rows are loaded. Nothing has been paid or run.");
 }
 
 async function connect() {
@@ -319,6 +326,8 @@ async function runBatch() {
   const limit = Math.min(rows.length, state.credited || 0);
   if (limit < 1) { setProgress("No paid row remains."); return; }
   state.running = true;
+  state.runRows = [];
+  renderRun(state.runRows);
   refreshQuote();
   $("keep-open").hidden = false;
   for (let i = 0; i < limit; i++) {
@@ -334,12 +343,15 @@ async function runBatch() {
       answer: "",
     };
     putEntry(entry);
+    state.runRows.push(entry);
+    renderRun(state.runRows);
     setProgress("Row " + (i + 1) + " of " + limit + " is running. Keep this tab open.");
     try {
       const composed = composePrompt(rows[i]);
       if (composed.length > MAX_PROMPT) {
         entry.status = "failed";
         putEntry(entry);
+        renderRun(state.runRows);
         setProgress("That row is longer than 8,000 characters.");
         break;
       }
@@ -362,9 +374,11 @@ async function runBatch() {
       entry.answer = body.answer || "";
       state.credited = Math.max(0, state.credited - 1);
       putEntry(entry);
+      renderRun(state.runRows);
     } catch (err) {
       entry.status = "failed";
       putEntry(entry);
+      renderRun(state.runRows);
       if (err.status === 500) {
         setProgress("Row " + (i + 1) + " failed. That paid row was returned.");
         continue;
@@ -464,13 +478,78 @@ function bundleFiles(entries) {
   return files;
 }
 
-function downloadBytes(name, bytes) {
-  const blob = new Blob([bytes], { type: "application/zip" });
+function downloadBlob(name, bytes, type) {
+  const blob = new Blob([bytes], { type: type || "application/octet-stream" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = name;
   link.click();
   URL.revokeObjectURL(link.href);
+}
+
+function downloadBytes(name, bytes) {
+  downloadBlob(name, bytes, "application/zip");
+}
+
+function downloadRowReceipt(entry) {
+  if (!entry.receipt) return;
+  const copy = JSON.parse(JSON.stringify(entry.receipt));
+  delete copy.sessionKey;
+  delete copy.answer;
+  delete copy.prompt;
+  const name = "receipt-" + (copy.jobId || "row") + ".json";
+  downloadBlob(name, new TextEncoder().encode(JSON.stringify(copy, null, 2)), "application/json");
+}
+
+function downloadRowKey(entry) {
+  if (!entry.sessionKey) return;
+  const jobId = entry.receipt && entry.receipt.jobId ? entry.receipt.jobId : "row";
+  downloadBlob("key-" + jobId + ".sessionkey", new TextEncoder().encode(String(entry.sessionKey) + "\n"), "text/plain");
+}
+
+function renderRun(entries) {
+  const body = $("run-rows");
+  if (!body) return;
+  body.innerHTML = "";
+  const list = entries || [];
+  if (!list.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 4;
+    td.textContent = "Finished rows show up here.";
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  list.forEach(function (entry) {
+    const tr = document.createElement("tr");
+    const jobId = entry.receipt && entry.receipt.jobId ? String(entry.receipt.jobId) : "—";
+    [entry.label, entry.status, jobId].forEach(function (value, idx) {
+      const td = document.createElement("td");
+      td.textContent = value == null ? "" : String(value);
+      if (idx === 1) td.className = "status-" + (entry.status || "waiting");
+      tr.appendChild(td);
+    });
+    const actions = document.createElement("td");
+    if (entry.receipt) {
+      const receiptBtn = document.createElement("button");
+      receiptBtn.type = "button";
+      receiptBtn.className = "ghost";
+      receiptBtn.textContent = "Receipt";
+      receiptBtn.addEventListener("click", function () { downloadRowReceipt(entry); });
+      actions.appendChild(receiptBtn);
+    }
+    if (entry.sessionKey) {
+      const keyBtn = document.createElement("button");
+      keyBtn.type = "button";
+      keyBtn.className = "ghost";
+      keyBtn.textContent = "Key";
+      keyBtn.addEventListener("click", function () { downloadRowKey(entry); });
+      actions.appendChild(keyBtn);
+    }
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  });
 }
 
 function downloadBundle(entries) {
@@ -642,19 +721,27 @@ async function selftest() {
 function layoutReport(view) {
   const bad = [];
   const outside = [];
+  const wide = [];
   document.querySelectorAll("body *").forEach(function (el) {
-    if (el.id === "measure" || el.id === "ledger-body") return;
-    if (el.closest && (el.closest("#ledger-body") || el.closest("[hidden]") || el.closest("#measure"))) return;
+    if (el.id === "measure") return;
+    if (el.closest && (el.closest("#measure") || el.closest("[hidden]") || el.closest("#terms-overlay") || el.closest("#terms-banner"))) return;
     const style = getComputedStyle(el);
     if (style.display === "none") return;
-    const oy = style.overflowY;
-    if ((oy === "auto" || oy === "scroll" || oy === "hidden") && el.scrollHeight - el.clientHeight > 2) {
-      bad.push(String(el.id || el.className || el.tagName).slice(0, 48));
+    const inScroll = el.id === "ledger-body" || el.id === "run-body" || (el.closest && (el.closest("#ledger-body") || el.closest("#run-body")));
+    if (!inScroll) {
+      const oy = style.overflowY;
+      if ((oy === "auto" || oy === "scroll" || oy === "hidden") && el.scrollHeight - el.clientHeight > 2) {
+        bad.push(String(el.id || el.className || el.tagName).slice(0, 48));
+      }
+      const rect = el.getBoundingClientRect();
+      if (!(rect.width === 0 && rect.height === 0)) {
+        if (rect.bottom > window.innerHeight + 1 || rect.right > window.innerWidth + 1 || rect.top < -1 || rect.left < -1) {
+          outside.push(String(el.id || el.className || el.tagName).slice(0, 48));
+        }
+      }
     }
-    const rect = el.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return;
-    if (rect.bottom > window.innerHeight + 1 || rect.right > window.innerWidth + 1 || rect.top < -1 || rect.left < -1) {
-      outside.push(String(el.id || el.className || el.tagName).slice(0, 48));
+    if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+      wide.push(String(el.id || el.className || el.tagName).slice(0, 48));
     }
   });
   const table = $("ledger-body");
@@ -666,8 +753,9 @@ function layoutReport(view) {
     pageOver: document.documentElement.scrollHeight - document.documentElement.clientHeight,
     bodyOver: document.body.scrollHeight - document.body.clientHeight,
     tableOver: tableShown ? table.scrollHeight - table.clientHeight : 0,
-    bad: bad.slice(0, 6),
-    outside: outside.slice(0, 6),
+    bad: bad.slice(0, 8),
+    outside: outside.slice(0, 8),
+    wide: wide.slice(0, 8),
   };
 }
 
@@ -676,7 +764,11 @@ async function boot() {
     btn.addEventListener("click", function () { show(btn.getAttribute("data-view")); });
   });
   $("csv-file").addEventListener("change", onFile);
-  $("load-sample").addEventListener("click", loadSample);
+  if ($("load-sample")) $("load-sample").addEventListener("click", loadSample);
+  if ($("already-paid")) $("already-paid").addEventListener("click", function () {
+    const box = $("tx-box");
+    if (box) box.hidden = !box.hidden;
+  });
   $("template").addEventListener("change", applyTemplate);
   $("csv").addEventListener("input", onCsvText);
   $("column").addEventListener("change", refreshQuote);
@@ -690,12 +782,15 @@ async function boot() {
   $("clear-ledger").addEventListener("click", clearLedger);
   $("verify-now").addEventListener("click", verifyNow);
   fillTemplates();
+  const params = new URLSearchParams(location.search);
+  if (params.get("sample") === "1") $("template").value = TEMPLATES[0].id;
   applyTemplate();
   fillColumns();
   renderLedger();
-  const params = new URLSearchParams(location.search);
+  renderRun([]);
   const measuring = params.get("measure");
   show(measuring || "batch");
+  if (params.get("sample") === "1") await loadSample();
   if (!measuring) loadConfig();
   else {
     state.config = { model: "llama3-8b", secondModel: "off", priceLcai: "0.025", chainFeeLcai: "0.02", paymentsOn: false, receive: "" };
