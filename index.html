@@ -10,11 +10,11 @@
   <meta name="apple-mobile-web-app-title" content="LightReceipt">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#5B4BFF">
-  <link rel="manifest" href="manifest.json">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.json?v=20261211">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=20261211">
+  <link rel="apple-touch-icon" href="icon-192.png?v=20261211">
   <style>:root { --primary: #5B4BFF; --secondary: #DD00AC; --dark: #14152C; --light: #CCCEEF; }</style>
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="site.css?v=20261211">
 </head>
 <body>
   <div class="app">
@@ -29,40 +29,43 @@
       <div class="land">
         <section class="hero">
           <div class="hero-copy">
-            <h2>Proof of AI work</h2>
-            <p>Every AI answer comes with a receipt anyone can check on Lightchain.</p>
+            <h2>Proof of your AI work</h2>
+            <p>Every AI answer gets a receipt anyone can check on Lightchain.</p>
           </div>
           <div class="hero-actions">
             <a class="primary start" href="app.html">Start here</a>
             <a class="ghost" href="app.html?sample=1">Try the sample</a>
           </div>
         </section>
-        <section class="who" aria-label="Who it's for">
-          <article class="who-card"><b>Agencies</b><span>Client deliverables, like the blue ceramic mug.</span></article>
-          <article class="who-card"><b>Bookkeepers and finance</b><span>AI-checked figures, like Paper ream 24.00.</span></article>
-          <article class="who-card"><b>Legal</b><span>AI-drafted clauses, like 30 days notice.</span></article>
-          <article class="who-card"><b>Insurance</b><span>Claim summaries, like the torn shop awning.</span></article>
-          <article class="who-card"><b>Compliance and ops</b><span>An audit trail, like the unbreakable-mug listing.</span></article>
+        <section class="band who-band" aria-label="Who it's for">
+          <h2>Who it's for</h2>
+          <div class="who">
+            <article class="who-card"><b>Agencies</b><span>Prove which AI wrote each client deliverable.</span></article>
+            <article class="who-card"><b>Bookkeepers and finance</b><span>Show which AI categorized each transaction.</span></article>
+            <article class="who-card"><b>Legal</b><span>Keep a record of which AI drafted each clause summary.</span></article>
+            <article class="who-card"><b>Insurance</b><span>Show which AI summarized each claim note.</span></article>
+            <article class="who-card"><b>Compliance and ops</b><span>An audit trail of every AI check.</span></article>
+          </div>
         </section>
-        <section class="info-row">
-          <section class="band">
-            <h2>How it works</h2>
-            <ol class="three">
-              <li><b>1 Pick a job</b><span>A template and your rows.</span></li>
-              <li><b>2 Pay</b><span id="land-step-price">The price per row.</span></li>
-              <li><b>3 Run</b><span>A receipt and a key for each row.</span></li>
-            </ol>
-          </section>
-          <section class="band">
+        <section class="band">
+          <h2>How it works</h2>
+          <ol class="three">
+            <li><b>1 Pick a job</b><span>A template and your rows.</span></li>
+            <li><b>2 Pay</b><span id="land-step-price">The price per row.</span></li>
+            <li><b>3 Run</b><span>A receipt and a key for each row.</span></li>
+          </ol>
+        </section>
+        <section class="band proof">
+          <div>
             <h2>What a receipt proves</h2>
             <p>Which model ran, when, the fee, and the exact answer committed on chain.</p>
             <p>It does not prove the answer is correct.</p>
-          </section>
-          <section class="band">
+          </div>
+          <div>
             <h2>Price</h2>
             <p id="land-price" class="price-figure">Price loads from the server.</p>
             <p>The server pays the chain fee.</p>
-          </section>
+          </div>
         </section>
       </div>
     </main>
@@ -121,8 +124,8 @@
     </div>
   </div>
   <pre id="measure"></pre>
-  <script src="config.js"></script>
-  <script src="terms.js"></script>
+  <script src="config.js?v=20261211"></script>
+  <script src="terms.js?v=20261211"></script>
   <script>
     (function () {
       var base = String(window.LIGHTRECEIPT_API_BASE || "").replace(/\/$/, "");
