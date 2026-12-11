@@ -45,6 +45,9 @@ Copy `.env.example` to the server environment and fill the values there. Do not 
 | `ROW_PRICE_LCAI` | Customer price per llama3-8b row. Default `0.025`. This name is specific to LightReceipt. |
 | `LCAI_PER_JOB` | Chain fee counted toward the daily cap. Default `0.02`. The server pays it. |
 | `DAILY_LCAI_CAP` | Each attempt, including the one retry, counts as `LCAI_PER_JOB`. Default `2`. Past the cap, the call errors and takes no paid row. The count is saved beside `USED_TX_FILE` and read again on start. An empty value uses 2. |
+| `FAQ_DAILY_LCAI_CAP` | Separate cap for Ask-box model attempts, including retries. Default `1`. It does not change the batch counter. |
+| `FAQ_SPEND_FILE` | JSON file for that cap. Default `/data/faq-spend.json`. The count resets at 00:00 UTC. |
+| `FAQ_AI_LIVE` | `1` sends an unmatched question to llama3-8b. Default `0`: only a database answer or the don't-know reply, and no FAQ spend. |
 | `PAYMENT_TOKEN_SECRET` | Optional. When set, a paid signature can mint a short-lived token. When empty, every job call needs a signature. This name is specific to LightReceipt. |
 | `USED_TX_FILE` | Required. JSON file of payments already counted. The process refuses to start if this is unset. On a host, point it at a volume path such as `/data/used-tx.json`. |
 | `PORT` | HTTP port. Default `8080`. |

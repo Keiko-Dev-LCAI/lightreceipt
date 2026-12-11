@@ -865,7 +865,7 @@ function layoutReport(view) {
     if (el.closest && (el.closest("#measure") || el.closest("[hidden]") || el.closest("#terms-overlay") || el.closest("#terms-banner"))) return;
     const style = getComputedStyle(el);
     if (style.display === "none") return;
-    const inScroll = el.id === "ledger-body" || el.id === "run-body" || (el.closest && (el.closest("#ledger-body") || el.closest("#run-body")));
+    const inScroll = el.id === "ledger-body" || el.id === "run-body" || el.id === "ask-log" || (el.closest && (el.closest("#ledger-body") || el.closest("#run-body") || el.closest("#ask-log")));
     if (!inScroll) {
       const oy = style.overflowY;
       if ((oy === "auto" || oy === "scroll" || oy === "hidden") && el.scrollHeight - el.clientHeight > 2) {

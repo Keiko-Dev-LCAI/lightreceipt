@@ -1,0 +1,352 @@
+[
+  {
+    "id": "what-is",
+    "q": "What is LightReceipt?",
+    "alt_q": ["what is this app", "what does lightreceipt do"],
+    "a": "LightReceipt is proof of AI work. Each answer comes with a receipt anyone can check on Lightchain: the model, the time, the fee, and the exact answer committed on chain.",
+    "tags": ["lightreceipt", "proof", "receipt", "about"]
+  },
+  {
+    "id": "who-for",
+    "q": "Who is LightReceipt for?",
+    "alt_q": ["who is this for", "who should use lightreceipt"],
+    "a": "It is for agencies and ops, bookkeepers and finance, legal, insurance, and compliance. You can also write your own job.",
+    "tags": ["who", "agencies", "bookkeepers", "legal", "insurance", "compliance"]
+  },
+  {
+    "id": "agencies",
+    "q": "How can an agency use LightReceipt?",
+    "alt_q": ["can an agency use this to prove which ai wrote a deliverable", "prove which ai wrote each client deliverable"],
+    "a": "An agency can prove which AI wrote each client deliverable. Pick a template, run the rows, and keep the receipt for each one.",
+    "tags": ["agency", "agencies", "deliverable", "client"]
+  },
+  {
+    "id": "bookkeepers",
+    "q": "How can a bookkeeper use LightReceipt?",
+    "alt_q": ["how does a bookkeeper show which ai categorized a transaction", "which ai categorized each transaction"],
+    "a": "A bookkeeper can show which AI categorized each transaction. The receipt records the model, the time, the fee, and the exact answer.",
+    "tags": ["bookkeeper", "bookkeepers", "transaction", "category"]
+  },
+  {
+    "id": "finance",
+    "q": "How can finance use LightReceipt?",
+    "alt_q": ["invoice line summary", "expense line summary"],
+    "a": "Finance can show which AI summarized each invoice line, expense line, or statement note. A person still reviews the result.",
+    "tags": ["finance", "invoice", "expense", "statement"]
+  },
+  {
+    "id": "legal",
+    "q": "How can a legal team use LightReceipt?",
+    "alt_q": ["which ai drafted each clause summary", "clause summary record"],
+    "a": "A legal team can keep a record of which AI drafted each clause summary or document note. This is not legal advice.",
+    "tags": ["legal", "clause", "document"]
+  },
+  {
+    "id": "insurance",
+    "q": "How can insurance use LightReceipt?",
+    "alt_q": ["which ai summarized each claim note", "claim note summary"],
+    "a": "An insurance team can show which AI summarized each claim note or policy passage. This is not insurance advice.",
+    "tags": ["insurance", "claim", "policy"]
+  },
+  {
+    "id": "compliance",
+    "q": "How can compliance use LightReceipt?",
+    "alt_q": ["audit trail of every ai check", "policy check"],
+    "a": "Compliance can keep an audit trail of every AI check. A template can do a first-pass check of one text against the policy in the prompt.",
+    "tags": ["compliance", "audit", "policy", "check"]
+  },
+  {
+    "id": "ops",
+    "q": "How can ops use LightReceipt?",
+    "alt_q": ["ticket tags", "meeting note summaries", "catalog cleanup"],
+    "a": "Ops can keep a receipt for ticket tags, meeting-note summaries, catalog cleanup, and other first-pass checks.",
+    "tags": ["ops", "ticket", "meeting", "catalog"]
+  },
+  {
+    "id": "write-your-own",
+    "q": "Can I write my own job?",
+    "alt_q": ["write your own", "custom prompt"],
+    "a": "Yes. Choose Write your own. The row text is added at the end of your prompt. Each row is still one llama3-8b job.",
+    "tags": ["own", "custom", "prompt", "template"]
+  },
+  {
+    "id": "connect-wallet",
+    "q": "How do I connect my wallet?",
+    "alt_q": ["how do i get my wallet on lightchain", "connect wallet", "connect metamask"],
+    "a": "Press Connect Wallet and approve the request in MetaMask. The app then asks the wallet to switch to Lightchain, chain 9200.",
+    "tags": ["connect", "wallet", "metamask", "lightchain"]
+  },
+  {
+    "id": "pick-job",
+    "q": "How do I pick a job?",
+    "alt_q": ["pick a template", "choose a job"],
+    "a": "On Batch, open the Job list and pick a template, or choose Write your own. The line under the list says what that job does.",
+    "tags": ["pick", "job", "template", "batch"]
+  },
+  {
+    "id": "rows-file",
+    "q": "What file do I use for the rows?",
+    "alt_q": ["what file holds the rows", "csv rows file"],
+    "a": "Use a CSV. The first line is the header. Each later line is one row. Load it with Rows file, or paste it into Rows.",
+    "tags": ["csv", "file", "rows", "header"]
+  },
+  {
+    "id": "columns",
+    "q": "How do columns work?",
+    "alt_q": ["which column is used", "pick a column"],
+    "a": "After the CSV loads, pick the column that holds the text for each row. Empty cells are skipped. One cell is one job.",
+    "tags": ["column", "columns", "csv", "cell"]
+  },
+  {
+    "id": "pay",
+    "q": "How do I pay?",
+    "alt_q": ["how do i pay for rows", "pay for a batch"],
+    "a": "Connect the wallet, choose how many rows to run, and press Pay. You pay the row price in native LCAI. The wallet must approve the transfer.",
+    "tags": ["pay", "payment", "wallet", "lcai"]
+  },
+  {
+    "id": "already-paid",
+    "q": "What happens if I already paid?",
+    "alt_q": ["already paid", "use a payment i already sent"],
+    "a": "Press Already paid, paste the payment transaction, and press Sign this payment. The server counts the remaining whole rows on that payment.",
+    "tags": ["already", "paid", "transaction", "sign"]
+  },
+  {
+    "id": "run",
+    "q": "How do I run the rows?",
+    "alt_q": ["start the batch", "run rows"],
+    "a": "After the payment is accepted, press Run rows. Keep the tab open. Rows in one run go one at a time.",
+    "tags": ["run", "batch", "start", "rows"]
+  },
+  {
+    "id": "downloads",
+    "q": "What do I download?",
+    "alt_q": ["where is the zip", "download the bundle"],
+    "a": "Each finished row is saved in this browser before the next row starts. At the end you get one zip. Receipts and key files are in separate folders.",
+    "tags": ["download", "zip", "bundle", "folders"]
+  },
+  {
+    "id": "verify",
+    "q": "How do I verify a receipt?",
+    "alt_q": ["where do i check that a receipt is real", "how do i verify", "check a receipt"],
+    "a": "Open Verify. Choose the receipt and, if you have it, the separate key file, then press Verify. The check reads chain 9200 in this browser. Nothing is sent to the server.",
+    "tags": ["verify", "check", "receipt", "chain"]
+  },
+  {
+    "id": "ledger",
+    "q": "What is the ledger?",
+    "alt_q": ["where are my finished rows", "browser ledger"],
+    "a": "The ledger is the list of finished rows saved in this browser. You can download the bundle again, export a CSV, or clear this browser. Clearing it does not delete files you already downloaded.",
+    "tags": ["ledger", "history", "browser", "export"]
+  },
+  {
+    "id": "disconnect",
+    "q": "How do I disconnect?",
+    "alt_q": ["can i disconnect metamask here", "disconnect wallet"],
+    "a": "Press Disconnect. The app clears the connected wallet in this browser and asks MetaMask to revoke this site. The ledger and your terms acceptance stay.",
+    "tags": ["disconnect", "wallet", "metamask", "revoke"]
+  },
+  {
+    "id": "price",
+    "q": "How much does a row cost?",
+    "alt_q": ["what is the price per row", "what's the price per row", "how much is a row", "price per row"],
+    "a": "Each whole row is {priceLcai} LCAI. The price is the server price for llama3-8b. Any other model is not offered at this price.",
+    "tags": ["price", "cost", "much", "row", "lcai"]
+  },
+  {
+    "id": "chain-fee",
+    "q": "Who pays the chain fee?",
+    "alt_q": ["what is the chain fee", "server pays the chain fee"],
+    "a": "The chain fee is {chainFeeLcai} LCAI per job. The server pays it from its own balance. You do not add it on top of the row price.",
+    "tags": ["chain", "fee", "server", "pays"]
+  },
+  {
+    "id": "daily-cap",
+    "q": "What is the daily cap?",
+    "alt_q": ["how many jobs can the server run today", "daily limit"],
+    "a": "Batch jobs stop for the UTC day after {dailyCapLcai} LCAI of chain fees. Each try counts, including the one retry. The free Ask box has its own cap of {faqCapLcai} LCAI and does not use the batch cap.",
+    "tags": ["daily", "cap", "limit", "utc"]
+  },
+  {
+    "id": "no-refunds",
+    "q": "Is there a refund?",
+    "alt_q": ["do you refund", "can i get a refund", "are there refunds"],
+    "a": "No. LightReceipt does not send coin back. A leftover fraction of a payment stays. If a row fails twice, one paid count comes back and the coin stays.",
+    "tags": ["refund", "refunds", "coin", "back"]
+  },
+  {
+    "id": "whole-rows",
+    "q": "What happens to a leftover fraction?",
+    "alt_q": ["partial row", "extra fraction of a payment"],
+    "a": "One payment covers whole rows only. The count is the amount divided by the row price, rounded down. The extra fraction stays. The server does not send coin back.",
+    "tags": ["fraction", "whole", "rows", "rounded"]
+  },
+  {
+    "id": "receipt-proves",
+    "q": "What does a receipt prove?",
+    "alt_q": ["what a receipt proves", "what is proved"],
+    "a": "A receipt proves which model ran, when, the fee, and the exact answer committed on chain. It does not prove the answer is correct.",
+    "tags": ["prove", "proves", "receipt", "correct"]
+  },
+  {
+    "id": "receipt-limits",
+    "q": "What does a receipt not prove?",
+    "alt_q": ["does the receipt prove the answer is correct", "is the answer correct"],
+    "a": "It does not prove the answer is correct, and it does not prove which model files ran. It is not legal, financial, or insurance advice.",
+    "tags": ["not", "correct", "advice", "prove"]
+  },
+  {
+    "id": "receipt-format",
+    "q": "What format is a receipt?",
+    "alt_q": ["receipt format", "lightreceipt receipt version"],
+    "a": "The format id is lightreceipt.receipt/1. The receipt holds the answer ciphertext and the chain hashes. It does not hold the session key or the prompt.",
+    "tags": ["format", "receipt", "ciphertext", "hashes"]
+  },
+  {
+    "id": "key-file",
+    "q": "What is the key file?",
+    "alt_q": ["where is the session key", "session key file"],
+    "a": "The session key comes back to your browser with the answer. It is saved in its own folder, separate from the receipt. The shareable receipt does not contain it.",
+    "tags": ["key", "session", "file", "folder"]
+  },
+  {
+    "id": "privacy",
+    "q": "Who sees my prompt?",
+    "alt_q": ["is the prompt private", "who can read the prompt"],
+    "a": "The LightReceipt server saw this prompt while the job ran. The worker that ran the job read the prompt to answer it. The disputer received a wrapped copy of the session key. The chain keeps the hashes.",
+    "tags": ["privacy", "prompt", "server", "worker", "sees"]
+  },
+  {
+    "id": "server-drops",
+    "q": "Does the server keep my prompt?",
+    "alt_q": ["do you store the answer", "is the session key stored"],
+    "a": "No. The server drops the prompt, the answer, and the session key after the job. It does not log them. Receipts and key files stay on your device.",
+    "tags": ["store", "drops", "prompt", "answer", "key"]
+  },
+  {
+    "id": "model-limit",
+    "q": "Which model can I run?",
+    "alt_q": ["which models are offered", "is only llama3-8b available"],
+    "a": "Only llama3-8b is offered. Any other model is off until its own chain fee is checked. The app does not send a different model.",
+    "tags": ["model", "llama3-8b", "llama", "offered"]
+  },
+  {
+    "id": "one-row",
+    "q": "Do you run all my rows at once?",
+    "alt_q": ["one row at a time", "are rows parallel"],
+    "a": "No. Rows in one run go one at a time. The next row starts only after the current row's receipt and session key are saved in this browser.",
+    "tags": ["one", "row", "time", "parallel"]
+  },
+  {
+    "id": "job-cap",
+    "q": "What is the per-job cap?",
+    "alt_q": ["delegate allowance", "job cap"],
+    "a": "Before each job the server sets a delegate allowance of {jobCapLcai} LCAI and does not leave it open. That cap is fixed. It is not an environment setting.",
+    "tags": ["job", "cap", "allowance", "delegate"]
+  },
+  {
+    "id": "retry",
+    "q": "What if a job times out or is retried?",
+    "alt_q": ["job timed out", "failed row retry"],
+    "a": "A failed row is tried once more. The retry does not charge you again and it does not take another paid row. If the retry also fails, the row stays failed and one count comes back.",
+    "tags": ["retry", "timeout", "failed", "timed"]
+  },
+  {
+    "id": "metamask-pending",
+    "q": "MetaMask already has a connect request waiting. What do I do?",
+    "alt_q": ["click the fox", "metamask pending request"],
+    "a": "MetaMask already has a connect request waiting. Click the MetaMask fox icon in your browser toolbar to approve it.",
+    "tags": ["metamask", "pending", "fox", "waiting"]
+  },
+  {
+    "id": "no-wallet",
+    "q": "No wallet found. What do I do?",
+    "alt_q": ["install metamask", "wallet not found"],
+    "a": "No wallet found. Install MetaMask, then reload the page.",
+    "tags": ["wallet", "install", "metamask", "reload"]
+  },
+  {
+    "id": "wrong-network",
+    "q": "The wallet is on the wrong network. What do I do?",
+    "alt_q": ["switch the wallet to lightchain", "wrong network"],
+    "a": "Switch the wallet to Lightchain. The chain id is 9200. The app asks MetaMask to switch or to add that chain.",
+    "tags": ["network", "switch", "chain", "9200"]
+  },
+  {
+    "id": "connection-cancelled",
+    "q": "The connection was cancelled. What do I do?",
+    "alt_q": ["connection cancelled", "i dismissed metamask"],
+    "a": "Connection cancelled means the wallet request was dismissed. Press Connect Wallet to try again.",
+    "tags": ["cancelled", "canceled", "connection", "dismissed"]
+  },
+  {
+    "id": "not-enough-lcai",
+    "q": "I do not have enough LCAI. Where do I get it?",
+    "alt_q": ["not enough lcai", "get lcai", "where to buy lcai"],
+    "a": "Get LCAI at https://bridge.lightchain.ai/ and then pay again. The payment has to cover whole rows at the current row price.",
+    "tags": ["enough", "lcai", "bridge", "get"]
+  },
+  {
+    "id": "payment-not-found",
+    "q": "The payment was not found. What do I do?",
+    "alt_q": ["payment transaction was not found", "payment not found"],
+    "a": "Wait until Lightchain shows the transaction, then use Already paid and sign again. It must be native LCAI from your wallet to the receive address the server names.",
+    "tags": ["payment", "not", "found", "transaction"]
+  },
+  {
+    "id": "payment-used",
+    "q": "The payment was already used. What does that mean?",
+    "alt_q": ["payment already used", "no paid row remains"],
+    "a": "Every whole row on that payment is already spent. A new batch needs a new payment. The server does not send the coin back.",
+    "tags": ["already", "used", "spent", "payment"]
+  },
+  {
+    "id": "tab-closed",
+    "q": "What if I close the tab in the middle of a batch?",
+    "alt_q": ["tab closed mid-batch", "closed the tab"],
+    "a": "Keep the tab open until the bundle downloads. A row that is already running can still finish, and its paid count is used, even if the receipt never reaches this browser. Finished rows already saved stay in the ledger.",
+    "tags": ["tab", "closed", "middle", "batch"]
+  },
+  {
+    "id": "contact",
+    "q": "How do I contact the developer?",
+    "alt_q": ["contact keiko", "how do i reach you"],
+    "a": "Ask on 𝕏 @KeikoDevLCAI at https://x.com/KeikoDevLCAI or via OrcaMail at https://orcamail.ai.",
+    "tags": ["contact", "orcamail", "keikodevlcai", "developer"]
+  },
+  {
+    "id": "native-lcai",
+    "q": "Can I pay in USDC?",
+    "alt_q": ["can i pay with usdc", "do you take usdc", "pay in eth"],
+    "a": "No. You pay in native LCAI only. USDC and other tokens are not a payment method here.",
+    "tags": ["usdc", "eth", "native", "token"]
+  },
+  {
+    "id": "ask-box",
+    "q": "What is the Ask box?",
+    "alt_q": ["are questions stored", "does ask use ai"],
+    "a": "Ask answers only from this FAQ. A question that needs the model uses a separate cap of {faqCapLcai} LCAI per UTC day and does not touch the batch cap. Questions and answers are not stored.",
+    "tags": ["ask", "faq", "stored", "questions"]
+  },
+  {
+    "id": "sample",
+    "q": "What does Try the sample do?",
+    "alt_q": ["sample rows", "try the sample"],
+    "a": "Try the sample loads an example rows file in the browser. It does not pay and it does not run a job.",
+    "tags": ["sample", "example", "try"]
+  },
+  {
+    "id": "terms",
+    "q": "Do I have to accept terms?",
+    "alt_q": ["terms and disclaimer", "got it terms"],
+    "a": "Yes, before you pay or run a batch. The acceptance is saved in this browser only. AI features run on the Lightchain AIVM network.",
+    "tags": ["terms", "disclaimer", "accept"]
+  },
+  {
+    "id": "advice",
+    "q": "Is this legal or financial advice?",
+    "alt_q": ["is this insurance advice", "should i rely on the answer"],
+    "a": "No. Nothing here is legal, financial, or insurance advice. The model does a first pass. A person reviews the result. A receipt does not prove the answer is correct.",
+    "tags": ["advice", "legal", "financial", "rely"]
+  }
+]

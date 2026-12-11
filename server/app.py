@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import aivm, receipt
+from . import aivm, faq, receipt
 from .live import build_runner
 from .pay import (
     CreditStore, check_native_payment, issue_token, owner_message, pay_message,
@@ -27,6 +27,8 @@ def settings_from_env():
     price = os.environ.get("ROW_PRICE_LCAI", "0.025").strip() or "0.025"
     fee = os.environ.get("LCAI_PER_JOB", "0.02").strip() or "0.02"
     cap = os.environ.get("DAILY_LCAI_CAP", "2").strip() or "2"
+    faq_cap = os.environ.get("FAQ_DAILY_LCAI_CAP", "1").strip() or "1"
+    faq_file = os.environ.get("FAQ_SPEND_FILE", "/data/faq-spend.json").strip() or "/data/faq-spend.json"
     rpc = os.environ.get("LCAI_RPC", "https://rpc.mainnet.lightchain.ai").strip()
     return {
         "receive": os.environ.get("LIGHTRECEIPT_FEE_WALLET", "").strip().lower(),
@@ -39,6 +41,9 @@ def settings_from_env():
         "rpc": rpc or "https://rpc.mainnet.lightchain.ai",
         "store_path": store_path,
         "live_jobs": os.environ.get("LIGHTRECEIPT_LIVE_JOBS", "") == "1",
+        "faq_daily_cap": str(Decimal(faq_cap)),
+        "faq_spend_file": faq_file,
+        "faq_ai_live": os.environ.get("FAQ_AI_LIVE", "0").strip() == "1",
     }
 
 
@@ -51,8 +56,14 @@ class Service:
         self._spend_lock = threading.Lock()
         self._spend_day = ""
         self._spend_jobs = 0
+        self._faq_lock = threading.Lock()
+        self._faq_day = ""
+        self._faq_jobs = 0
+        self.faq_limit = faq.IpLimit()
         with self._spend_lock:
             self._load_spend()
+        with self._faq_lock:
+            self._load_faq_spend()
 
     def payments_on(self):
         return bool(self.settings["receive"])
@@ -89,6 +100,51 @@ class Service:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"day": self._spend_day, "jobs": self._spend_jobs}))
+
+    def _faq_spend_path(self):
+        raw = str(self.settings.get("faq_spend_file") or "").strip()
+        if not raw:
+            return None
+        return Path(raw)
+
+    def _load_faq_spend(self):
+        path = self._faq_spend_path()
+        if path is None or not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text() or "{}")
+        except (OSError, json.JSONDecodeError):
+            return
+        self._faq_day = str(data.get("day") or "")
+        self._faq_jobs = int(data.get("jobs") or 0)
+
+    def _save_faq_spend(self):
+        path = self._faq_spend_path()
+        if path is None:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"day": self._faq_day, "jobs": self._faq_jobs}))
+
+    def claim_faq_spend(self, today):
+        """Count one FAQ model attempt. Separate from the batch counter."""
+        fee = self._fee()
+        cap = Decimal(str(self.settings.get("faq_daily_cap") or "1"))
+        with self._faq_lock:
+            if self._faq_day != today:
+                self._faq_day = today
+                self._faq_jobs = 0
+            if self._faq_jobs * fee >= cap:
+                return False
+            self._faq_jobs += 1
+            try:
+                self._save_faq_spend()
+            except Exception:
+                self._faq_jobs -= 1
+                raise
+            return True
+
+    def answer_faq(self, question, ip="unknown", now=None):
+        return faq.answer_question(self, question, ip=ip, now=now)
 
     def room_for_job(self, today):
         with self._spend_lock:
@@ -240,6 +296,15 @@ def make_handler(service):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _client_ip(self):
+            forwarded = self.headers.get("X-Forwarded-For") or ""
+            part = forwarded.split(",")[0].strip()
+            if part:
+                return part[:80]
+            if self.client_address:
+                return self.client_address[0]
+            return "unknown"
+
         def _body(self):
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
@@ -274,6 +339,8 @@ def make_handler(service):
                 body = self._body()
                 if path == "/api/pay":
                     self._send(200, service.open_payment(body))
+                elif path == "/api/faq":
+                    self._send(200, service.answer_faq(body.get("question"), self._client_ip()))
                 elif path == "/api/jobs":
                     out = service.run_prompt(body)
                     built = receipt.build_receipt(
@@ -298,6 +365,8 @@ def make_handler(service):
                     })
                 else:
                     self._send(404, {"error": "not found"})
+            except faq.RateLimitError:
+                self._send(429, {"error": "too many questions"})
             except PermissionError as exc:
                 self._send(403, {"error": str(exc)})
             except ValueError as exc:
