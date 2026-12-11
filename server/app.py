@@ -191,9 +191,8 @@ class Service:
             raise ValueError("no paid row remains")
         try:
             result = self._run_attempts(prompt, today)
-        except ValueError as exc:
-            if str(exc) == "daily cap reached":
-                self.store.give_back(tx_hash, wallet)
+        except ValueError:
+            self.store.give_back(tx_hash, wallet)
             raise
         except Exception:
             self.store.give_back(tx_hash, wallet)

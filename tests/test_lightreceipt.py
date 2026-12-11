@@ -390,6 +390,28 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn("once", body["error"])
         self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
 
+    def test_value_error_on_both_attempts_returns_the_row(self):
+        paid = self._pay("0xbad")
+        calls = {"n": 0}
+
+        def boom(_prompt):
+            calls["n"] += 1
+            raise ValueError("bad data")
+
+        self.service.runner = boom
+        left = self.store.get(paid["tx"])["remaining"]
+        code, body = self._post("/api/jobs", {
+            "wallet": self.account.address,
+            "tx": paid["tx"],
+            "signature": paid["signature"],
+            "prompt": "row text",
+        })
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(code, 400)
+        self.assertEqual(body["error"], "bad data")
+        self.assertNotIn("row text", body["error"])
+        self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
+
     def test_long_prompt_is_rejected_before_take(self):
         paid = self._pay("0xlong")
         left = self.store.get(paid["tx"])["remaining"]
