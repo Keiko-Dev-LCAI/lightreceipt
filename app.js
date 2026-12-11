@@ -1,0 +1,641 @@
+/* Batch, ledger, and the one bundle. Rows run one at a time. Verify is verify.js. */
+const LEDGER_KEY = "lightreceipt.ledger.v1";
+const state = {
+  config: null,
+  wallet: "",
+  signer: null,
+  tx: "",
+  signature: "",
+  token: "",
+  credited: 0,
+  running: false,
+  clearArmed: false,
+};
+
+function $(id) { return document.getElementById(id); }
+
+function loadLedger() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LEDGER_KEY) || "");
+    if (parsed && Array.isArray(parsed.entries)) return parsed;
+  } catch (err) { /* empty ledger */ }
+  return { entries: [] };
+}
+
+function saveLedger(ledger) {
+  localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
+  renderLedger();
+}
+
+function shortAddr(addr) {
+  if (!addr) return "Not connected";
+  return addr.slice(0, 6) + "…" + addr.slice(-4);
+}
+
+function setProgress(text) { $("progress").textContent = text; }
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i += 1; }
+        else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(function (item) { return item.some(function (value) { return String(value).trim(); }); });
+}
+
+function columnRows() {
+  const parsed = parseCsv($("csv").value);
+  if (parsed.length < 2) return [];
+  const idx = Number($("column").value || 0);
+  return parsed.slice(1).map(function (item) { return String(item[idx] || "").trim(); }).filter(Boolean);
+}
+
+function fillColumns() {
+  const parsed = parseCsv($("csv").value);
+  const select = $("column");
+  select.innerHTML = "";
+  const header = parsed[0] || ["column"];
+  header.forEach(function (name, idx) {
+    const option = document.createElement("option");
+    option.value = String(idx);
+    option.textContent = name || ("column " + (idx + 1));
+    select.appendChild(option);
+  });
+  refreshQuote();
+}
+
+function refreshQuote() {
+  const rows = columnRows();
+  const asked = Math.max(0, Number($("rows-to-run").value || 0));
+  const count = asked > 0 ? Math.min(asked, rows.length) : rows.length;
+  $("row-count").textContent = String(rows.length);
+  const price = state.config ? state.config.priceLcai : "0.025";
+  $("price-line").textContent = price + " LCAI per row";
+  const total = (Number(price) * count);
+  $("total-line").textContent = (Number.isFinite(total) ? total.toFixed(3) : "0.000") + " LCAI for " + count + " rows";
+  $("rows-left").textContent = state.credited + " rows left";
+  $("wallet-label").textContent = shortAddr(state.wallet);
+  const on = !!(state.config && state.config.paymentsOn);
+  $("pay").disabled = !on || state.running;
+  $("run").disabled = !on || state.running || !state.tx;
+  $("use-tx").disabled = !on || state.running;
+  $("payment-off").hidden = on;
+  if (state.config) {
+    $("chain-fee").textContent = "The server pays the " + state.config.chainFeeLcai + " LCAI chain fee.";
+    $("receive-line").textContent = state.config.receive || "Receive address is not set.";
+    $("model-line").textContent = state.config.model + (state.config.secondModel === "off" ? " only. Other models are off." : "");
+  }
+}
+
+function show(view) {
+  document.querySelectorAll(".view").forEach(function (el) { el.hidden = true; });
+  const panel = $("view-" + view);
+  if (panel) panel.hidden = false;
+  document.querySelectorAll(".nav-btn").forEach(function (btn) {
+    btn.setAttribute("aria-current", btn.getAttribute("data-view") === view ? "page" : "false");
+  });
+}
+
+async function loadConfig() {
+  try {
+    const res = await fetch("/api/config");
+    state.config = await res.json();
+  } catch (err) {
+    state.config = null;
+    setProgress("The server did not answer.");
+  }
+  refreshQuote();
+}
+
+function onCsvText() { fillColumns(); }
+
+async function onFile(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  $("csv").value = await file.text();
+  fillColumns();
+}
+
+async function loadSample() {
+  const res = await fetch("/sample.csv");
+  $("csv").value = await res.text();
+  fillColumns();
+}
+
+async function connect() {
+  if (!window.ethereum) { setProgress("No wallet found in this browser."); return; }
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send("eth_requestAccounts", []);
+  const net = await provider.getNetwork();
+  if (Number(net.chainId) !== 9200) {
+    try {
+      await provider.send("wallet_switchEthereumChain", [{ chainId: "0x23f0" }]);
+    } catch (err) {
+      if (err && err.code === 4902) {
+        await provider.send("wallet_addEthereumChain", [{
+          chainId: "0x23f0",
+          chainName: "Lightchain",
+          nativeCurrency: { name: "LCAI", symbol: "LCAI", decimals: 18 },
+          rpcUrls: ["https://rpc.mainnet.lightchain.ai"],
+        }]);
+      } else {
+        setProgress("Switch the wallet to Lightchain.");
+        return;
+      }
+    }
+  }
+  state.signer = await provider.getSigner();
+  state.wallet = (await state.signer.getAddress()).toLowerCase();
+  refreshQuote();
+}
+
+function payMessage(wallet, tx) {
+  return "LightReceipt\nwallet:" + wallet.toLowerCase() + "\ntx:" + tx.toLowerCase();
+}
+
+async function signPayment(txHash) {
+  const tx = txHash.toLowerCase();
+  const signature = await state.signer.signMessage(payMessage(state.wallet, tx));
+  const opened = await postJson("/api/pay", { wallet: state.wallet, tx: tx, signature: signature });
+  state.tx = opened.tx;
+  state.signature = signature;
+  state.token = opened.token || "";
+  state.credited = Number(opened.rows || 0);
+  refreshQuote();
+  setProgress("Payment is open for " + state.credited + " rows.");
+}
+
+async function pay() {
+  if (!state.config || !state.config.paymentsOn) { setProgress("Payment check is not on."); return; }
+  if (!state.signer) { setProgress("Connect a wallet first."); return; }
+  const count = Math.min(columnRows().length, Math.max(1, Number($("rows-to-run").value || 1)));
+  if (count < 1) { setProgress("Load a CSV and pick a column first."); return; }
+  const value = ethers.parseUnits(state.config.priceLcai, 18) * BigInt(count);
+  const sent = await state.signer.sendTransaction({ to: state.config.receive, value: value });
+  const mined = await sent.wait();
+  if (!mined || Number(mined.status) !== 1) { setProgress("The payment did not confirm."); return; }
+  try {
+    await signPayment(sent.hash);
+  } catch (err) {
+    if (String(err.message || "").indexOf("already used") >= 0) {
+      state.tx = sent.hash.toLowerCase();
+      state.signature = await state.signer.signMessage(payMessage(state.wallet, state.tx));
+      state.credited = count;
+      refreshQuote();
+      setProgress("This payment is already open. Remaining rows can still run.");
+      return;
+    }
+    setProgress(err.message || "Payment was not accepted.");
+  }
+}
+
+async function useExisting() {
+  if (!state.signer) { setProgress("Connect a wallet first."); return; }
+  const tx = ($("tx-existing").value || "").trim();
+  if (!tx) { setProgress("Paste the payment transaction."); return; }
+  try {
+    await signPayment(tx);
+  } catch (err) {
+    if (String(err.message || "").indexOf("already used") >= 0) {
+      state.tx = tx.toLowerCase();
+      state.signature = await state.signer.signMessage(payMessage(state.wallet, state.tx));
+      state.token = "";
+      state.credited = Math.max(1, Number($("rows-to-run").value || 1));
+      refreshQuote();
+      setProgress("This payment is already open. Remaining rows can still run.");
+      return;
+    }
+    setProgress(err.message || "Payment was not accepted.");
+  }
+}
+
+async function postJson(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await res.json(); } catch (err) { data = {}; }
+  if (!res.ok) {
+    const error = new Error(data.error || "request failed");
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
+function putEntry(entry) {
+  const ledger = loadLedger();
+  const idx = ledger.entries.findIndex(function (item) { return item.id === entry.id; });
+  if (idx < 0) ledger.entries.push(entry);
+  else ledger.entries[idx] = entry;
+  saveLedger(ledger);
+}
+
+async function runBatch() {
+  if (state.running) return;
+  if (!state.config || !state.config.paymentsOn) { setProgress("Payment check is not on."); return; }
+  if (!state.tx || (!state.signature && !state.token)) { setProgress("Pay for these rows first."); return; }
+  const rows = columnRows().slice(0, Math.max(1, Number($("rows-to-run").value || 1)));
+  const limit = Math.min(rows.length, state.credited || 0);
+  if (limit < 1) { setProgress("No paid row remains."); return; }
+  state.running = true;
+  refreshQuote();
+  $("keep-open").hidden = false;
+  for (let i = 0; i < limit; i++) {
+    const entry = {
+      id: String(Date.now()) + "-" + i,
+      at: new Date().toISOString(),
+      label: rows[i],
+      model: state.config.model,
+      fee: state.config.priceLcai,
+      status: "waiting",
+      receipt: null,
+      sessionKey: "",
+      answer: "",
+    };
+    putEntry(entry);
+    setProgress("Row " + (i + 1) + " of " + limit + " is running. Keep this tab open.");
+    try {
+      const body = await postJson("/api/jobs", {
+        wallet: state.wallet,
+        tx: state.tx,
+        signature: state.signature,
+        token: state.token,
+        prompt: rows[i],
+        model: state.config.model,
+      });
+      entry.status = body.receipt && body.receipt.status ? body.receipt.status : "completed";
+      entry.receipt = body.receipt || null;
+      if (entry.receipt) {
+        delete entry.receipt.sessionKey;
+        delete entry.receipt.answer;
+        delete entry.receipt.prompt;
+      }
+      entry.sessionKey = body.sessionKey || "";
+      entry.answer = body.answer || "";
+      state.credited = Math.max(0, state.credited - 1);
+      putEntry(entry);
+    } catch (err) {
+      entry.status = "failed";
+      putEntry(entry);
+      if (err.status === 500) {
+        setProgress("Row " + (i + 1) + " failed. That paid row was returned.");
+        continue;
+      }
+      setProgress(err.message || "The run stopped.");
+      break;
+    }
+  }
+  downloadBundle(loadLedger().entries);
+  state.running = false;
+  refreshQuote();
+  setProgress("The bundle has the receipts and the key files in separate folders.");
+}
+
+function csvCell(value) {
+  const text = String(value == null ? "" : value);
+  if (/[",\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+  return text;
+}
+
+function crc32(bytes) {
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) {
+    c ^= bytes[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (~c) >>> 0;
+}
+
+function concatBytes(parts) {
+  let len = 0;
+  parts.forEach(function (part) { len += part.length; });
+  const out = new Uint8Array(len);
+  let offset = 0;
+  parts.forEach(function (part) { out.set(part, offset); offset += part.length; });
+  return out;
+}
+
+function storeZip(files) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  files.forEach(function (file) {
+    const name = encoder.encode(file.name);
+    const crc = crc32(file.data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(8, 0, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, file.data.length, true);
+    local.setUint32(22, file.data.length, true);
+    local.setUint16(26, name.length, true);
+    const central = new DataView(new ArrayBuffer(46));
+    central.setUint32(0, 0x02014b50, true);
+    central.setUint16(4, 20, true);
+    central.setUint16(6, 20, true);
+    central.setUint32(16, crc, true);
+    central.setUint32(20, file.data.length, true);
+    central.setUint32(24, file.data.length, true);
+    central.setUint16(28, name.length, true);
+    central.setUint32(42, offset, true);
+    localParts.push(new Uint8Array(local.buffer), name, file.data);
+    centralParts.push(new Uint8Array(central.buffer), name);
+    offset += 30 + name.length + file.data.length;
+  });
+  const centralBytes = concatBytes(centralParts);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralBytes.length, true);
+  end.setUint32(16, offset, true);
+  return concatBytes(localParts.concat([centralBytes, new Uint8Array(end.buffer)]));
+}
+
+function bundleFiles(entries) {
+  const encoder = new TextEncoder();
+  const files = [];
+  const lines = ["time,row,model,fee,status"];
+  entries.forEach(function (entry, index) {
+    const n = String(index + 1).padStart(3, "0");
+    lines.push([entry.at, csvCell(entry.label), entry.model, entry.fee, entry.status].join(","));
+    if (entry.receipt) {
+      const copy = JSON.parse(JSON.stringify(entry.receipt));
+      delete copy.sessionKey;
+      delete copy.answer;
+      delete copy.prompt;
+      files.push({ name: "receipts/row-" + n + ".json", data: encoder.encode(JSON.stringify(copy, null, 2)) });
+    }
+    if (entry.sessionKey) {
+      files.push({ name: "keys/row-" + n + ".sessionkey", data: encoder.encode(String(entry.sessionKey) + "\n") });
+    }
+  });
+  files.push({ name: "ledger.csv", data: encoder.encode(lines.join("\n") + "\n") });
+  return files;
+}
+
+function downloadBytes(name, bytes) {
+  const blob = new Blob([bytes], { type: "application/zip" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function downloadBundle(entries) {
+  const files = bundleFiles(entries.filter(function (entry) { return entry && entry.at; }));
+  if (!files.length) return;
+  downloadBytes("lightreceipt-bundle.zip", storeZip(files));
+}
+
+function renderLedger() {
+  const ledger = loadLedger();
+  const body = $("ledger-rows");
+  body.innerHTML = "";
+  let completed = 0;
+  let failed = 0;
+  let spent = 0;
+  ledger.entries.forEach(function (entry) {
+    if (entry.status === "completed") {
+      completed += 1;
+      spent += Number(entry.fee || 0);
+    } else if (entry.status === "failed") failed += 1;
+    const tr = document.createElement("tr");
+    [entry.at, entry.label, entry.model, entry.fee, entry.status].forEach(function (value, idx) {
+      const td = document.createElement("td");
+      td.textContent = value == null ? "" : String(value);
+      if (idx === 4) td.className = "status-" + (entry.status || "waiting");
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  if (!ledger.entries.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5;
+    td.textContent = "No rows yet. Finished rows stay in this browser.";
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+  $("stat-run").textContent = String(ledger.entries.length);
+  $("stat-ok").textContent = String(completed);
+  $("stat-bad").textContent = String(failed);
+  $("stat-spent").textContent = spent.toFixed(3);
+}
+
+function exportCsv() {
+  const lines = ["time,row,model,fee,status"];
+  loadLedger().entries.forEach(function (entry) {
+    lines.push([entry.at, csvCell(entry.label), entry.model, entry.fee, entry.status].join(","));
+  });
+  downloadBytes("lightreceipt-ledger.csv", new TextEncoder().encode(lines.join("\n") + "\n"));
+}
+
+function clearLedger() {
+  const btn = $("clear-ledger");
+  if (!state.clearArmed) {
+    state.clearArmed = true;
+    btn.textContent = "Click again to clear";
+    return;
+  }
+  localStorage.removeItem(LEDGER_KEY);
+  state.clearArmed = false;
+  btn.textContent = "Clear this browser";
+  renderLedger();
+}
+
+async function readFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return "";
+  return file.text();
+}
+
+async function verifyNow() {
+  const receiptText = await readFile($("receipt-file"));
+  const keyText = (await readFile($("key-file"))).trim();
+  if (!receiptText) { $("verify-result").textContent = "Choose a receipt file."; return; }
+  let receipt;
+  try { receipt = JSON.parse(receiptText); }
+  catch (err) { $("verify-result").textContent = "That file is not a receipt."; return; }
+  $("verify-result").textContent = "Reading chain 9200 in this browser.";
+  $("answer-line").textContent = "";
+  try {
+    const outcome = await window.LightReceiptVerify.readChain(receipt);
+    $("verify-result").textContent = outcome.result;
+    $("verify-result").className = "result-word " + (outcome.result === "MATCH" ? "status-completed" : "status-failed");
+    $("verify-reasons").textContent = (outcome.reasons || []).join(", ");
+    if (outcome.result === "MATCH" && keyText && receipt.ciphertext) {
+      const answer = await window.LightReceiptVerify.decryptAnswer(keyText, receipt.ciphertext.b64);
+      $("answer-line").textContent = answer;
+    }
+  } catch (err) {
+    $("verify-result").textContent = "The chain read failed.";
+    $("verify-result").className = "result-word status-failed";
+    $("verify-reasons").textContent = "Nothing was sent to the app server.";
+  }
+}
+
+function seedLedger() {
+  const body = $("ledger-rows");
+  body.innerHTML = "";
+  for (let i = 0; i < 40; i++) {
+    const tr = document.createElement("tr");
+    ["2026-12-10T00:00:00Z", "blue ceramic mug", "llama3-8b", "0.025", "completed"].forEach(function (value, idx) {
+      const td = document.createElement("td");
+      td.textContent = value;
+      if (idx === 4) td.className = "status-completed";
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  }
+  $("stat-run").textContent = "40";
+  $("stat-ok").textContent = "40";
+  $("stat-bad").textContent = "0";
+  $("stat-spent").textContent = "1.000";
+}
+
+async function selftest() {
+  const V = window.LightReceiptVerify;
+  const known = crc32(new TextEncoder().encode("123456789")) === 0xcbf43926;
+  const raw = new TextEncoder().encode("answer-bytes");
+  const hash = ethers.keccak256(raw);
+  let bin = "";
+  raw.forEach(function (b) { bin += String.fromCharCode(b); });
+  const receipt = {
+    format: V.FORMAT_ID,
+    notice: V.NOTICE,
+    chainId: 9200,
+    worker: "0x" + "ab".repeat(20),
+    ciphertext: { b64: btoa(bin) },
+    ciphertextHash: hash,
+  };
+  const chain = { ciphertextHash: hash, worker: receipt.worker, chainId: 9200 };
+  const match = V.checkReceipt(receipt, chain).result === "MATCH";
+  const flagged = V.checkReceipt(Object.assign({}, receipt, { format: "other" }), chain).result === "FLAG";
+  const key = new Uint8Array(32);
+  key.fill(7);
+  const iv = new Uint8Array(12);
+  iv.fill(3);
+  const cryptoKey = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
+  const sealed = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv },
+    cryptoKey,
+    new TextEncoder().encode("blue ceramic mug")
+  ));
+  const blob = new Uint8Array(12 + sealed.length);
+  blob.set(iv, 0);
+  blob.set(sealed, 12);
+  let blobBin = "";
+  blob.forEach(function (b) { blobBin += String.fromCharCode(b); });
+  const opened = await V.decryptAnswer(V.bytesToHex(key), btoa(blobBin));
+  const files = bundleFiles([{
+    at: "2026-12-10T00:00:00Z",
+    label: "blue ceramic mug",
+    model: "llama3-8b",
+    fee: "0.025",
+    status: "completed",
+    receipt: receipt,
+    sessionKey: "ab",
+    answer: "hidden",
+  }]);
+  const receiptText = new TextDecoder().decode(files[0].data);
+  const zip = storeZip(files);
+  return {
+    crcOk: known,
+    verifyOk: match && flagged,
+    decryptOk: opened === "blue ceramic mug",
+    zipOk: zip[0] === 0x50 && zip[1] === 0x4b && zip[8] === 0 && receiptText.indexOf("sessionKey") < 0 && receiptText.indexOf("hidden") < 0,
+  };
+}
+
+function layoutReport(view) {
+  const bad = [];
+  const outside = [];
+  document.querySelectorAll("body *").forEach(function (el) {
+    if (el.id === "measure" || el.id === "ledger-body") return;
+    if (el.closest && (el.closest("#ledger-body") || el.closest("[hidden]") || el.closest("#measure"))) return;
+    const style = getComputedStyle(el);
+    if (style.display === "none") return;
+    const oy = style.overflowY;
+    if ((oy === "auto" || oy === "scroll" || oy === "hidden") && el.scrollHeight - el.clientHeight > 2) {
+      bad.push(String(el.id || el.className || el.tagName).slice(0, 48));
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    if (rect.bottom > window.innerHeight + 1 || rect.right > window.innerWidth + 1 || rect.top < -1 || rect.left < -1) {
+      outside.push(String(el.id || el.className || el.tagName).slice(0, 48));
+    }
+  });
+  const table = $("ledger-body");
+  const tableShown = table && !table.closest("[hidden]");
+  return {
+    view: view,
+    w: window.innerWidth,
+    h: window.innerHeight,
+    pageOver: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+    bodyOver: document.body.scrollHeight - document.body.clientHeight,
+    tableOver: tableShown ? table.scrollHeight - table.clientHeight : 0,
+    bad: bad.slice(0, 6),
+    outside: outside.slice(0, 6),
+  };
+}
+
+async function boot() {
+  document.querySelectorAll(".nav-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () { show(btn.getAttribute("data-view")); });
+  });
+  $("csv-file").addEventListener("change", onFile);
+  $("load-sample").addEventListener("click", loadSample);
+  $("csv").addEventListener("input", onCsvText);
+  $("column").addEventListener("change", refreshQuote);
+  $("rows-to-run").addEventListener("input", refreshQuote);
+  $("connect").addEventListener("click", connect);
+  $("pay").addEventListener("click", pay);
+  $("use-tx").addEventListener("click", useExisting);
+  $("run").addEventListener("click", runBatch);
+  $("download-bundle").addEventListener("click", function () { downloadBundle(loadLedger().entries); });
+  $("export-csv").addEventListener("click", exportCsv);
+  $("clear-ledger").addEventListener("click", clearLedger);
+  $("verify-now").addEventListener("click", verifyNow);
+  fillColumns();
+  renderLedger();
+  const params = new URLSearchParams(location.search);
+  const measuring = params.get("measure");
+  show(measuring || "batch");
+  if (!measuring) loadConfig();
+  else {
+    state.config = { model: "llama3-8b", secondModel: "off", priceLcai: "0.025", chainFeeLcai: "0.02", paymentsOn: false, receive: "" };
+    refreshQuote();
+    if (measuring === "ledger") seedLedger();
+  }
+  if (measuring && $("measure")) {
+    $("measure").textContent = "pending";
+    const checks = await selftest();
+    const report = layoutReport(measuring);
+    report.crcOk = checks.crcOk;
+    report.verifyOk = checks.verifyOk;
+    report.decryptOk = checks.decryptOk;
+    report.zipOk = checks.zipOk;
+    $("measure").textContent = JSON.stringify(report);
+  }
+}
+
+boot();
