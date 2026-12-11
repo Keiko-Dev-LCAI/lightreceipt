@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LightReceipt — Proof of AI work</title>
+  <meta name="description" content="LightReceipt is proof of AI work. Pick a job, pay per row, and run. Each answer comes back with a receipt anyone can check on Lightchain.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="LightReceipt">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#5B4BFF">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="wordmark">
+        <span class="mark-sq" aria-hidden="true"></span>
+        <h1>LightReceipt</h1>
+        <a class="about" href="index.html">← About LightReceipt</a>
+      </div>
+      <nav class="nav" aria-label="App">
+        <button class="nav-btn" type="button" data-view="batch">Batch</button>
+        <button class="nav-btn" type="button" data-view="ledger">Ledger</button>
+        <button class="nav-btn" type="button" data-view="verify">Verify</button>
+        <button class="nav-btn" type="button" data-view="help">Help</button>
+      </nav>
+      <div class="top-meta">
+        <div class="built">
+          <img src="brand/symbol-light.svg" width="28" height="28" alt="">
+          <span>Built on Lightchain</span>
+        </div>
+        <span id="rows-left">0 rows left</span>
+        <span id="wallet-label">Not connected</span>
+        <button id="connect" class="primary" type="button">Connect Wallet</button>
+      </div>
+    </header>
+    <main>
+      <section id="view-batch" class="view view-col">
+        <div class="steps">
+          <section class="panel" id="step-pick">
+            <h2>1 Pick a job</h2>
+            <label>Job <select id="template"></select></label>
+            <p id="template-line"></p>
+            <label class="grow">Prompt <textarea id="prompt" aria-label="Prompt"></textarea></label>
+            <label class="file-row">Rows file <input id="csv-file" type="file" accept=".csv,text/csv"></label>
+            <label>Column <select id="column"></select></label>
+            <label class="grow">Rows <textarea id="csv" aria-label="Rows" placeholder="item"></textarea></label>
+          </section>
+          <section class="panel is-locked" id="step-pay">
+            <h2>2 Pay</h2>
+            <p id="model-line">llama3-8b only. Other models are off.</p>
+            <p><span id="row-count">0</span> rows in this column.</p>
+            <label>Rows to run <input id="rows-to-run" type="number" min="1" value="1"></label>
+            <p id="price-line">Price per row</p>
+            <p id="total-line"></p>
+            <button id="pay" class="primary" type="button">Pay</button>
+            <p id="chain-fee">The server pays the chain fee.</p>
+            <p id="payment-off">Payment check is not on.</p>
+            <button id="already-paid" class="linkish" type="button">Already paid?</button>
+            <div id="tx-box" hidden>
+              <label>Payment transaction <input id="tx-existing" type="text" placeholder="transaction hash" autocomplete="off"></label>
+              <button id="use-tx" class="ghost" type="button">Sign this payment</button>
+            </div>
+          </section>
+          <section class="panel is-locked" id="step-run">
+            <h2>3 Run</h2>
+            <p id="keep-open">Keep this tab open until the bundle downloads. Each finished row is saved in this browser before the next row starts.</p>
+            <p id="progress">One row runs at a time.</p>
+            <button id="run" class="primary" type="button">Run rows</button>
+          </section>
+        </div>
+        <div class="table-panel" id="run-panel">
+          <div id="run-body">
+            <table>
+              <thead><tr><th>Row</th><th>Status</th><th>Job id</th><th>Download</th></tr></thead>
+              <tbody id="run-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <section id="view-ledger" class="view view-col" hidden>
+        <div class="stats">
+          <div class="stat"><b id="stat-run">0</b><span>Rows run</span></div>
+          <div class="stat"><b id="stat-ok">0</b><span>Completed</span></div>
+          <div class="stat"><b id="stat-bad">0</b><span>Failed</span></div>
+          <div class="stat"><b id="stat-spent">0.000</b><span>LCAI spent</span></div>
+        </div>
+        <div class="table-panel">
+          <div id="ledger-body">
+            <table>
+              <thead><tr><th>Time</th><th>Row</th><th>Model</th><th>Fee</th><th>Status</th></tr></thead>
+              <tbody id="ledger-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button id="download-bundle" class="primary" type="button">Download bundle</button>
+          <button id="export-csv" class="ghost" type="button">Export CSV</button>
+          <button id="clear-ledger" class="ghost" type="button">Clear this browser</button>
+        </div>
+      </section>
+      <section id="view-verify" class="view" hidden>
+        <section class="panel">
+          <h2>Receipt and key</h2>
+          <p>Drop the receipt and, if you have it, the separate key file. The check reads chain 9200 here. Nothing is sent to the server.</p>
+          <div class="drop">
+            <label>Receipt <input id="receipt-file" type="file" accept="application/json,.json"></label>
+            <label>Session key <input id="key-file" type="file" accept=".sessionkey,.txt"></label>
+          </div>
+          <button id="verify-now" class="primary" type="button">Verify</button>
+        </section>
+        <section class="panel">
+          <h2>Result</h2>
+          <p id="verify-result" class="result-word">Waiting</p>
+          <p id="verify-reasons"></p>
+          <p id="answer-line"></p>
+        </section>
+      </section>
+      <section id="view-help" class="view view-col" hidden>
+        <div class="help-row">
+          <section class="panel">
+            <h2>How a batch works</h2>
+            <ul>
+              <li>Pick a template or write your own, then point it at one CSV column.</li>
+              <li>Each cell is one llama3-8b row. You pay the price per row, in LCAI.</li>
+              <li>The server pays the chain fee from its own balance.</li>
+              <li>One payment covers whole rows. A leftover fraction is not returned.</li>
+              <li>A failed row is tried once more. If it fails again, the count comes back.</li>
+            </ul>
+          </section>
+          <section class="panel">
+            <h2>What the receipt holds</h2>
+            <ul>
+              <li>The receipt holds the answer ciphertext and the chain hashes. It does not hold the session key or the prompt.</li>
+              <li>The LightReceipt server saw this prompt while the job ran. The worker that ran the job read the prompt to answer it. The disputer received a wrapped copy of the session key. The chain keeps the hashes.</li>
+              <li>The key file sits beside the receipt, in its own folder. Verify reads chain 9200 in this browser.</li>
+            </ul>
+          </section>
+          <section class="panel">
+            <h2>Limits</h2>
+            <ul>
+              <li>The models are small (8B class). They do a first pass on a template, not a conclusion. Not legal, financial, or insurance advice; a person reviews the result.</li>
+              <li>The app server and the drawn worker both read the prompt while the job runs. Do not put text in a row that must never be seen by a third party.</li>
+              <li>A receipt proves the model name, the time, the fee, and the exact answer bytes. It does not prove which model files ran, or that the answer is correct.</li>
+            </ul>
+          </section>
+        </div>
+        <p class="help-contact">Problems or questions? <a href="https://x.com/KeikoDevLCAI" target="_blank" rel="noopener">𝕏 @KeikoDevLCAI</a> · <a href="https://orcamail.ai" target="_blank" rel="noopener">Contact Developer via OrcaMail</a></p>
+      </section>
+    </main>
+    <footer class="foot">
+      <p class="notice">The app server and the worker see the prompt while a job runs.</p>
+      <nav class="foot-links" aria-label="More">
+        <a href="https://x.com/KeikoDevLCAI" target="_blank" rel="noopener">𝕏 @KeikoDevLCAI</a>
+        <a href="https://orcamail.ai" target="_blank" rel="noopener">Questions or ideas? Contact Developer via OrcaMail</a>
+        <a href="https://bridge.lightchain.ai/" target="_blank" rel="noopener">Get LCAI ↗</a>
+        <a href="https://keiko-dev-lcai.github.io/orcapod/" target="_blank" rel="noopener">🐬 Other Orca dApps →</a>
+        <button id="terms-open" type="button">📋 Terms &amp; Disclaimer</button>
+      </nav>
+    </footer>
+  </div>
+  <div id="terms-banner">
+    <p>By paying or running a batch here, you agree to our <button id="terms-read" class="linkish" type="button">Terms &amp; Disclaimer</button>. AI features run on the third-party Lightchain AIVM network.</p>
+    <div class="terms-actions">
+      <button id="terms-read-bar" class="ghost" type="button">Read</button>
+      <button id="terms-got" class="primary" type="button">Got it</button>
+    </div>
+  </div>
+  <div id="terms-overlay">
+    <div class="terms-modal" role="dialog" aria-labelledby="terms-title">
+      <h2 id="terms-title">📋 Terms &amp; Disclaimer</h2>
+      <p class="terms-sub">LightReceipt — proof of AI work · lightreceipt.win</p>
+      <div class="terms-section">
+        <h3>1. Not Professional Advice</h3>
+        <p>Nothing in this app constitutes professional legal, financial, or technical advice. A receipt proves which AI job ran and what it returned. It does not prove the answer is correct.</p>
+      </div>
+      <div class="terms-section">
+        <h3>2. AI-Generated Content</h3>
+        <p>Responses from the AI are generated by Lightchain AIVM and may contain errors, outdated information, or suggestions that don't work in all situations. Always verify AI-generated answers before you rely on them.</p>
+      </div>
+      <div class="terms-section">
+        <h3>3. No Refunds</h3>
+        <p>Any LCAI sent through this platform — including batch payments, or any other on-chain transfers — is non-refundable. All blockchain transactions are permanent and irreversible by nature. By confirming any LCAI transfer in your wallet, you explicitly acknowledge this.</p>
+      </div>
+      <div class="terms-section">
+        <h3>4. Third-Party Services</h3>
+        <p>This app references third-party services (GitHub, Railway, Cloudflare, Lightchain). LightReceipt has no affiliation with and no control over these services. Their terms and pricing may change at any time.</p>
+      </div>
+      <div class="terms-section">
+        <h3>5. Service Availability</h3>
+        <p>LightReceipt may be unavailable at any time without notice. AI features depend on the Lightchain AIVM network, which is a third-party decentralized network outside of our control. We make no guarantees about uptime or response quality.</p>
+      </div>
+      <div class="terms-section">
+        <h3>6. Your Data</h3>
+        <p>While a job runs, the LightReceipt server and the Lightchain worker node see the prompt. The server drops the prompt, answer and key after the job. Receipts and key files are downloaded to your own device, and LightReceipt does not keep them. This app does not use cookies or tracking.</p>
+      </div>
+      <div class="terms-section">
+        <h3>7. Pricing May Change</h3>
+        <p>LightReceipt reserves the right to introduce, change, or remove any fees, suggested tip amounts, or pricing structures at any time without prior notice. Continued use of the platform after any pricing change constitutes acceptance of the updated terms.</p>
+      </div>
+      <p id="terms-ack">You must acknowledge these terms before using LightReceipt.</p>
+      <button class="primary" id="terms-agree" type="button">✅ I Understand &amp; Agree — Enter LightReceipt</button>
+    </div>
+  </div>
+  <pre id="measure"></pre>
+  <script src="config.js"></script>
+  <script src="vendor/ethers-6.13.2.umd.min.js"></script>
+  <script src="verify.js"></script>
+  <script src="terms.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

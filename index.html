@@ -3,212 +3,178 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LightReceipt — proof of AI work</title>
-  <meta name="description" content="LightReceipt is proof of AI work. A batch of rows comes back with a receipt anyone can check on Lightchain: the model, the time, the fee, and the exact answer committed on chain.">
-  <style>
-    @font-face {
-      font-family: Inter;
-      src: url("fonts/InterVariable.woff2") format("woff2");
-      font-weight: 100 900;
-      font-display: swap;
-    }
-    :root {
-      --on-accent: #0a0f1e;
-      --primary: #5B4BFF;
-      --secondary: #DD00AC;
-      --dark: #14152C;
-      --light: #CCCEEF;
-      --grad-end: #EE11FB;
-      --ok: #3DDC97;
-      --bad: #FF5D73;
-      --wait: #F0C14A;
-    }
-    * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; overflow: hidden; background: var(--dark); color: var(--light); font-family: Inter, sans-serif; font-size: 14px; line-height: 1.35; }
-    button, input, select, textarea { font: inherit; color: var(--light); }
-    button { cursor: pointer; }
-    h1, h2, p { margin: 0; }
-    h1 { font-size: 18px; font-weight: 600; }
-    .tagline { white-space: nowrap; font-weight: 400; margin-left: 8px; }
-    .one-line { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
-    .panel > :not(.grow) { flex: none; }
-    h2 { font-size: 15px; font-weight: 600; }
-    .app { height: 100%; display: flex; flex-direction: column; }
-    .top, .foot { flex: none; display: flex; align-items: center; gap: 16px; padding: 0 16px; }
-    .top { height: 48px; border-bottom: 1px solid var(--light); justify-content: space-between; }
-    .foot { height: 32px; border-top: 1px solid var(--light); white-space: nowrap; }
-    .wordmark { display: flex; align-items: center; gap: 8px; }
-    .mark-sq { width: 14px; height: 14px; background: linear-gradient(90deg, var(--primary), var(--grad-end)); }
-    .top-meta { display: flex; align-items: center; gap: 12px; }
-    .mid { flex: 1; min-height: 0; display: flex; }
-    .side { width: 180px; flex: none; border-right: 1px solid var(--light); display: flex; flex-direction: column; gap: 6px; padding: 12px; }
-    .nav-btn { background: transparent; color: var(--light); border: 0; border-left: 2px solid transparent; text-align: left; padding: 8px 10px; }
-    .nav-btn[aria-current="page"] { border-left-color: var(--secondary); color: var(--secondary); }
-    .built { margin-top: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; }
-    .built img { width: 28px; height: 28px; flex: none; }
-    main { flex: 1; min-width: 0; min-height: 0; padding: 12px; display: flex; }
-    .view { flex: 1; min-width: 0; min-height: 0; display: flex; gap: 12px; }
-    .view-col { flex-direction: column; }
-    .panel { flex: 1; min-width: 0; min-height: 0; border: 1px solid var(--light); padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-    .primary { background: linear-gradient(90deg, var(--primary), var(--grad-end)); color: var(--dark); border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
-    .primary:disabled { opacity: 0.45; }
-    .ghost { background: transparent; color: var(--light); border: 1px solid var(--light); border-radius: 8px; padding: 8px 12px; }
-    textarea, input, select { background: var(--dark); border: 1px solid var(--light); border-radius: 6px; padding: 6px 8px; }
-    textarea { flex: 1; min-height: 0; resize: none; overflow: auto; }
-    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .stats { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-    .stat { border: 1px solid var(--light); padding: 8px 12px; }
-    .stat b { display: block; font-size: 22px; font-weight: 600; }
-    .table-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--light); }
-    #ledger-body { flex: 1; min-height: 0; overflow: auto; }
-    #ledger-body table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    #ledger-body th, #ledger-body td { text-align: left; padding: 0 8px; height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #ledger-body th { position: sticky; top: 0; background: var(--dark); height: 32px; }
-    .status-completed { color: var(--ok); }
-    .status-failed { color: var(--bad); }
-    .status-waiting { color: var(--wait); }
-    .result-word { font-size: 28px; font-weight: 600; }
-    .drop { border: 1px dashed var(--light); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-    #answer-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-height: 20px; }
-    #measure { position: fixed; width: 1px; height: 1px; overflow: hidden; margin: 0; }
-    ul { margin: 0; padding-left: 18px; }
-    li { margin: 2px 0; }
-    #view-help .panel { padding: 8px 10px; gap: 4px; }
-    #view-help h2 { font-size: 14px; }
-    #view-help li { margin: 0; font-size: 13px; line-height: 1.25; }
-  </style>
+  <title>LightReceipt — Proof of AI work</title>
+  <meta name="description" content="LightReceipt is proof of AI work. Every answer comes with a receipt anyone can check on Lightchain: the model, the time, the fee, and the exact answer committed on chain.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="LightReceipt">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#5B4BFF">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>:root { --primary: #5B4BFF; --secondary: #DD00AC; --dark: #14152C; --light: #CCCEEF; }</style>
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
   <div class="app">
     <header class="top">
-      <div class="wordmark"><span class="mark-sq" aria-hidden="true"></span><h1>LightReceipt <span class="tagline">Proof of AI work</span></h1></div>
-      <div class="top-meta">
-        <span id="rows-left">0 rows left</span>
-        <span id="wallet-label">Not connected</span>
-        <button id="connect" class="primary" type="button">Connect Wallet</button>
+      <div class="wordmark"><span class="mark-sq" aria-hidden="true"></span><h1>LightReceipt</h1></div>
+      <div class="built">
+        <img src="brand/symbol-light.svg" width="28" height="28" alt="">
+        <span>Built on Lightchain</span>
       </div>
     </header>
-    <div class="mid">
-      <nav class="side">
-        <button class="nav-btn" type="button" data-view="batch">Batch</button>
-        <button class="nav-btn" type="button" data-view="ledger">Ledger</button>
-        <button class="nav-btn" type="button" data-view="verify">Verify</button>
-        <button class="nav-btn" type="button" data-view="help">Help</button>
-        <div class="built">
-          <img src="brand/symbol-light.svg" width="28" height="28" alt="">
-          <span>Built on Lightchain</span>
-        </div>
+    <main>
+      <div class="land">
+        <section class="hero">
+          <div class="hero-copy">
+            <h2>Proof of AI work</h2>
+            <p>Every AI answer comes with a receipt anyone can check on Lightchain.</p>
+          </div>
+          <div class="hero-actions">
+            <a class="primary start" href="app.html">Start here</a>
+            <a class="ghost" href="app.html?sample=1">Try the sample</a>
+          </div>
+        </section>
+        <section class="who" aria-label="Who it's for">
+          <article class="who-card"><b>Agencies</b><span>Client deliverables, like the blue ceramic mug.</span></article>
+          <article class="who-card"><b>Bookkeepers and finance</b><span>AI-checked figures, like Paper ream 24.00.</span></article>
+          <article class="who-card"><b>Legal</b><span>AI-drafted clauses, like 30 days notice.</span></article>
+          <article class="who-card"><b>Insurance</b><span>Claim summaries, like the torn shop awning.</span></article>
+          <article class="who-card"><b>Compliance and ops</b><span>An audit trail, like the unbreakable-mug listing.</span></article>
+        </section>
+        <section class="info-row">
+          <section class="band">
+            <h2>How it works</h2>
+            <ol class="three">
+              <li><b>1 Pick a job</b><span>A template and your rows.</span></li>
+              <li><b>2 Pay</b><span id="land-step-price">The price per row.</span></li>
+              <li><b>3 Run</b><span>A receipt and a key for each row.</span></li>
+            </ol>
+          </section>
+          <section class="band">
+            <h2>What a receipt proves</h2>
+            <p>Which model ran, when, the fee, and the exact answer committed on chain.</p>
+            <p>It does not prove the answer is correct.</p>
+          </section>
+          <section class="band">
+            <h2>Price</h2>
+            <p id="land-price" class="price-figure">Price loads from the server.</p>
+            <p>The server pays the chain fee.</p>
+          </section>
+        </section>
+      </div>
+    </main>
+    <footer class="foot">
+      <p class="notice">The app server and the worker see the prompt while a job runs.</p>
+      <nav class="foot-links" aria-label="More">
+        <a href="https://x.com/KeikoDevLCAI" target="_blank" rel="noopener">𝕏 @KeikoDevLCAI</a>
+        <a href="https://orcamail.ai" target="_blank" rel="noopener">Questions or ideas? Contact Developer via OrcaMail</a>
+        <a href="https://bridge.lightchain.ai/" target="_blank" rel="noopener">Get LCAI ↗</a>
+        <a href="https://keiko-dev-lcai.github.io/orcapod/" target="_blank" rel="noopener">🐬 Other Orca dApps →</a>
+        <button id="terms-open" type="button">📋 Terms &amp; Disclaimer</button>
       </nav>
-      <main>
-        <section id="view-batch" class="view">
-          <section class="panel">
-            <h2>Template</h2>
-            <label>Job <select id="template"></select></label>
-            <p id="template-line" class="one-line"></p>
-            <label class="grow">Prompt <textarea id="prompt" aria-label="Prompt"></textarea></label>
-            <input id="csv-file" type="file" accept=".csv,text/csv">
-            <button id="load-sample" class="ghost" type="button">Load sample</button>
-            <label>Column <select id="column"></select></label>
-            <label class="grow">CSV <textarea id="csv" aria-label="CSV text" placeholder="item"></textarea></label>
-          </section>
-          <section class="panel">
-            <h2>Rows, price, and pay</h2>
-            <p id="model-line">llama3-8b only. Other models are off.</p>
-            <p><span id="row-count">0</span> rows in this column.</p>
-            <label>Rows to run <input id="rows-to-run" type="number" min="1" value="1"></label>
-            <p id="price-line">0.025 LCAI per row</p>
-            <p id="total-line">0.000 LCAI for 0 rows</p>
-            <p id="chain-fee">The server pays the 0.02 LCAI chain fee.</p>
-            <p id="receive-line">Receive address is not set.</p>
-            <p id="payment-off">Payment check is not on.</p>
-            <div class="row-actions">
-              <button id="pay" class="primary" type="button">Pay</button>
-            </div>
-            <label>Already paid <input id="tx-existing" type="text" placeholder="0xYourTx" autocomplete="off"></label>
-            <button id="use-tx" class="ghost" type="button">Sign this payment</button>
-          </section>
-          <section class="panel">
-            <h2>Run</h2>
-            <p id="keep-open">Keep this tab open until the bundle downloads. Each finished row is saved in this browser before the next row starts.</p>
-            <p id="progress">One row runs at a time.</p>
-            <button id="run" class="primary" type="button">Run rows</button>
-          </section>
-        </section>
-        <section id="view-ledger" class="view view-col" hidden>
-          <div class="stats">
-            <div class="stat"><b id="stat-run">0</b><span>Rows run</span></div>
-            <div class="stat"><b id="stat-ok">0</b><span>Completed</span></div>
-            <div class="stat"><b id="stat-bad">0</b><span>Failed</span></div>
-            <div class="stat"><b id="stat-spent">0.000</b><span>LCAI spent</span></div>
-          </div>
-          <div class="table-panel">
-            <div id="ledger-body">
-              <table>
-                <thead><tr><th>Time</th><th>Row</th><th>Model</th><th>Fee</th><th>Status</th></tr></thead>
-                <tbody id="ledger-rows"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="row-actions">
-            <button id="download-bundle" class="primary" type="button">Download bundle</button>
-            <button id="export-csv" class="ghost" type="button">Export CSV</button>
-            <button id="clear-ledger" class="ghost" type="button">Clear this browser</button>
-          </div>
-        </section>
-        <section id="view-verify" class="view" hidden>
-          <section class="panel">
-            <h2>Receipt and key</h2>
-            <p>Drop the receipt and, if you have it, the separate key file. The check reads chain 9200 here. Nothing is sent to the server.</p>
-            <div class="drop">
-              <label>Receipt <input id="receipt-file" type="file" accept="application/json,.json"></label>
-              <label>Session key <input id="key-file" type="file" accept=".sessionkey,.txt"></label>
-            </div>
-            <button id="verify-now" class="primary" type="button">Verify</button>
-          </section>
-          <section class="panel">
-            <h2>Result</h2>
-            <p id="verify-result" class="result-word">Waiting</p>
-            <p id="verify-reasons"></p>
-            <p id="answer-line"></p>
-          </section>
-        </section>
-        <section id="view-help" class="view" hidden>
-          <section class="panel">
-            <h2>How a batch works</h2>
-            <ul>
-              <li>Pick a template or write your own, then point it at one CSV column.</li>
-              <li>Each cell is one llama3-8b row. You pay the price per row, in LCAI.</li>
-              <li>The server pays the chain fee from its own balance.</li>
-              <li>One payment covers whole rows. A leftover fraction is not returned.</li>
-              <li>A failed row is tried once more. If it fails again, the count comes back.</li>
-            </ul>
-          </section>
-          <section class="panel">
-            <h2>What the receipt holds</h2>
-            <ul>
-              <li>The receipt holds the answer ciphertext and the chain hashes. It does not hold the session key or the prompt.</li>
-              <li>The LightReceipt server saw this prompt while the job ran. The worker that ran the job read the prompt to answer it. The disputer received a wrapped copy of the session key. The chain keeps the hashes.</li>
-              <li>The key file sits beside the receipt, in its own folder. Verify reads chain 9200 in this browser.</li>
-            </ul>
-          </section>
-          <section class="panel">
-            <h2>Limits</h2>
-            <ul>
-              <li>The models are small (8B class). They do a first pass on a template, not a conclusion. Not legal, financial, or insurance advice; a person reviews the result.</li>
-              <li>The app server and the drawn worker both read the prompt while the job runs. Do not put text in a row that must never be seen by a third party.</li>
-              <li>A receipt proves the model name, the time, the fee, and the exact answer bytes. It does not prove which model files ran, or that the answer is correct.</li>
-            </ul>
-          </section>
-        </section>
-      </main>
+    </footer>
+  </div>
+  <div id="terms-banner">
+    <p>By paying or running a batch here, you agree to our <button id="terms-read" class="linkish" type="button">Terms &amp; Disclaimer</button>. AI features run on the third-party Lightchain AIVM network.</p>
+    <div class="terms-actions">
+      <button id="terms-read-bar" class="ghost" type="button">Read</button>
+      <button id="terms-got" class="primary" type="button">Got it</button>
     </div>
-    <footer class="foot">The app server and the worker see the prompt while a job runs.</footer>
+  </div>
+  <div id="terms-overlay">
+    <div class="terms-modal" role="dialog" aria-labelledby="terms-title">
+      <h2 id="terms-title">📋 Terms &amp; Disclaimer</h2>
+      <p class="terms-sub">LightReceipt — proof of AI work · lightreceipt.win</p>
+      <div class="terms-section">
+        <h3>1. Not Professional Advice</h3>
+        <p>Nothing in this app constitutes professional legal, financial, or technical advice. A receipt proves which AI job ran and what it returned. It does not prove the answer is correct.</p>
+      </div>
+      <div class="terms-section">
+        <h3>2. AI-Generated Content</h3>
+        <p>Responses from the AI are generated by Lightchain AIVM and may contain errors, outdated information, or suggestions that don't work in all situations. Always verify AI-generated answers before you rely on them.</p>
+      </div>
+      <div class="terms-section">
+        <h3>3. No Refunds</h3>
+        <p>Any LCAI sent through this platform — including batch payments, or any other on-chain transfers — is non-refundable. All blockchain transactions are permanent and irreversible by nature. By confirming any LCAI transfer in your wallet, you explicitly acknowledge this.</p>
+      </div>
+      <div class="terms-section">
+        <h3>4. Third-Party Services</h3>
+        <p>This app references third-party services (GitHub, Railway, Cloudflare, Lightchain). LightReceipt has no affiliation with and no control over these services. Their terms and pricing may change at any time.</p>
+      </div>
+      <div class="terms-section">
+        <h3>5. Service Availability</h3>
+        <p>LightReceipt may be unavailable at any time without notice. AI features depend on the Lightchain AIVM network, which is a third-party decentralized network outside of our control. We make no guarantees about uptime or response quality.</p>
+      </div>
+      <div class="terms-section">
+        <h3>6. Your Data</h3>
+        <p>While a job runs, the LightReceipt server and the Lightchain worker node see the prompt. The server drops the prompt, answer and key after the job. Receipts and key files are downloaded to your own device, and LightReceipt does not keep them. This app does not use cookies or tracking.</p>
+      </div>
+      <div class="terms-section">
+        <h3>7. Pricing May Change</h3>
+        <p>LightReceipt reserves the right to introduce, change, or remove any fees, suggested tip amounts, or pricing structures at any time without prior notice. Continued use of the platform after any pricing change constitutes acceptance of the updated terms.</p>
+      </div>
+      <p id="terms-ack">You must acknowledge these terms before using LightReceipt.</p>
+      <button class="primary" id="terms-agree" type="button">✅ I Understand &amp; Agree — Enter LightReceipt</button>
+    </div>
   </div>
   <pre id="measure"></pre>
   <script src="config.js"></script>
-  <script src="vendor/ethers-6.13.2.umd.min.js"></script>
-  <script src="verify.js"></script>
-  <script src="app.js"></script>
+  <script src="terms.js"></script>
+  <script>
+    (function () {
+      var base = String(window.LIGHTRECEIPT_API_BASE || "").replace(/\/$/, "");
+      var priceEl = document.getElementById("land-price");
+      var stepEl = document.getElementById("land-step-price");
+      function show(price) {
+        var text = price + " LCAI per row";
+        if (priceEl) priceEl.textContent = text;
+        if (stepEl) stepEl.textContent = text;
+      }
+      if (base) {
+        fetch(base + "/api/config").then(function (res) { return res.json(); }).then(function (cfg) {
+          if (cfg && cfg.priceLcai) show(cfg.priceLcai);
+        }).catch(function () { /* leave the server line in place */ });
+      }
+      if (new URLSearchParams(location.search).get("measure") && document.getElementById("measure")) {
+        var box = document.getElementById("measure");
+        box.textContent = "pending";
+        requestAnimationFrame(function () {
+          var wide = [];
+          var outside = [];
+          var bad = [];
+          document.querySelectorAll("body *").forEach(function (el) {
+            if (el.id === "measure") return;
+            if (el.closest && (el.closest("#measure") || el.closest("#terms-overlay") || el.closest("#terms-banner"))) return;
+            var style = getComputedStyle(el);
+            if (style.display === "none") return;
+            var oy = style.overflowY;
+            if ((oy === "auto" || oy === "scroll" || oy === "hidden") && el.scrollHeight - el.clientHeight > 2) {
+              bad.push(String(el.id || el.className || el.tagName).slice(0, 48));
+            }
+            var rect = el.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) return;
+            if (rect.right > window.innerWidth + 1 || rect.bottom > window.innerHeight + 1 || rect.left < -1 || rect.top < -1) {
+              outside.push(String(el.id || el.className || el.tagName).slice(0, 48));
+            }
+            if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+              wide.push(String(el.id || el.className || el.tagName).slice(0, 48));
+            }
+          });
+          box.textContent = JSON.stringify({
+            view: "landing",
+            w: window.innerWidth,
+            h: window.innerHeight,
+            pageOver: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+            wide: wide.slice(0, 8),
+            outside: outside.slice(0, 8),
+            bad: bad.slice(0, 8)
+          });
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
