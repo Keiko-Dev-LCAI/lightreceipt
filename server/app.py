@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timezone
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlparse
 
 from . import aivm, receipt
@@ -50,6 +51,8 @@ class Service:
         self._spend_lock = threading.Lock()
         self._spend_day = ""
         self._spend_jobs = 0
+        with self._spend_lock:
+            self._load_spend()
 
     def payments_on(self):
         return bool(self.settings["receive"])
@@ -60,17 +63,52 @@ class Service:
     def _cap(self):
         return Decimal(str(self.settings.get("daily_cap") or "2"))
 
+    def _spend_file(self):
+        raw = str(self.settings.get("store_path") or "").strip()
+        if not raw:
+            return None
+        path = Path(raw)
+        return path.with_name(path.stem + ".spend.json")
+
+    def _jobs_today(self, today):
+        if self._spend_day != today:
+            return 0
+        return self._spend_jobs
+
+    def _load_spend(self):
+        path = self._spend_file()
+        if path is None or not path.is_file():
+            return
+        data = json.loads(path.read_text() or "{}")
+        self._spend_day = str(data.get("day") or "")
+        self._spend_jobs = int(data.get("jobs") or 0)
+
+    def _save_spend(self):
+        path = self._spend_file()
+        if path is None:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"day": self._spend_day, "jobs": self._spend_jobs}))
+
     def room_for_job(self, today):
         with self._spend_lock:
-            jobs = self._spend_jobs if self._spend_day == today else 0
-            return jobs * self._fee() < self._cap()
+            return self._jobs_today(today) * self._fee() < self._cap()
 
-    def note_spend(self, today):
+    def claim_spend(self, today):
+        """Count one chain attempt. False when this attempt would pass the cap."""
         with self._spend_lock:
             if self._spend_day != today:
                 self._spend_day = today
                 self._spend_jobs = 0
+            if self._spend_jobs * self._fee() >= self._cap():
+                return False
             self._spend_jobs += 1
+            try:
+                self._save_spend()
+            except Exception:
+                self._spend_jobs -= 1
+                raise
+            return True
 
     def config(self):
         return {
@@ -151,19 +189,29 @@ class Service:
         wallet, tx_hash = self._authorized(body)
         if not self.store.take(tx_hash, wallet):
             raise ValueError("no paid row remains")
-        self.note_spend(today)
         try:
-            result = self._attempt(prompt)
-        except Exception:
-            try:
-                result = self._attempt(prompt)
-            except Exception:
+            result = self._run_attempts(prompt, today)
+        except ValueError as exc:
+            if str(exc) == "daily cap reached":
                 self.store.give_back(tx_hash, wallet)
-                raise
+            raise
+        except Exception:
+            self.store.give_back(tx_hash, wallet)
+            raise
         key = result.pop("session_key")
         result["sessionKey"] = key.hex()
         del key
         return result
+
+    def _run_attempts(self, prompt, today):
+        if not self.claim_spend(today):
+            raise ValueError("daily cap reached")
+        try:
+            return self._attempt(prompt)
+        except Exception:
+            if not self.claim_spend(today):
+                raise ValueError("daily cap reached")
+            return self._attempt(prompt)
 
     def _attempt(self, prompt):
         if self.runner is None:

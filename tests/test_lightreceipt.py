@@ -343,6 +343,53 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(body["error"], "daily cap reached")
         self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
 
+    def test_retry_counts_two_and_survives_a_new_service(self):
+        paid = self._pay("0xretrycap")
+        self.service.settings["daily_cap"] = "0.04"
+        self.service.settings["chain_fee"] = "0.02"
+        self.failures = 1
+        code, body = self._post("/api/jobs", {
+            "wallet": self.account.address,
+            "tx": paid["tx"],
+            "signature": paid["signature"],
+            "prompt": "retry",
+        })
+        self.assertEqual(code, 200, body)
+        left = self.store.get(paid["tx"])["remaining"]
+        spend = json.loads(Path(self.service.settings["store_path"]).with_name(
+            Path(self.service.settings["store_path"]).stem + ".spend.json"
+        ).read_text())
+        self.assertEqual(spend["jobs"], 2)
+        restarted = Service(
+            self.service.settings, self.store, fetch_tx=self._fetch, runner=self.service.runner,
+        )
+        with self.assertRaises(ValueError) as caught:
+            restarted.run_prompt({
+                "wallet": self.account.address,
+                "tx": paid["tx"],
+                "signature": paid["signature"],
+                "prompt": "next",
+            })
+        self.assertEqual(str(caught.exception), "daily cap reached")
+        self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
+
+    def test_retry_with_no_room_returns_the_row(self):
+        paid = self._pay("0xretryfull")
+        self.service.settings["daily_cap"] = "0.02"
+        self.service.settings["chain_fee"] = "0.02"
+        self.failures = 1
+        left = self.store.get(paid["tx"])["remaining"]
+        code, body = self._post("/api/jobs", {
+            "wallet": self.account.address,
+            "tx": paid["tx"],
+            "signature": paid["signature"],
+            "prompt": "once",
+        })
+        self.assertEqual(code, 400)
+        self.assertEqual(body["error"], "daily cap reached")
+        self.assertNotIn("once", body["error"])
+        self.assertEqual(self.store.get(paid["tx"])["remaining"], left)
+
     def test_long_prompt_is_rejected_before_take(self):
         paid = self._pay("0xlong")
         left = self.store.get(paid["tx"])["remaining"]
